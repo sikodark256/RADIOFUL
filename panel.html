@@ -165,6 +165,30 @@ button.btn.voz.grabando{background:rgba(255,90,90,.16);border-color:var(--err);c
 .caja-playlist .head .ico{width:24px;height:24px;flex:0 0 24px;border-radius:8px;
   background:rgba(245,157,61,.13);display:flex;align-items:center;justify-content:center}
 
+/* v6.9: barra de transporte — control total de RadioBOSS desde el panel */
+.transporte{display:flex;gap:7px;margin-top:11px;flex-wrap:wrap}
+.transporte .btn-tr{flex:1 1 calc(20% - 7px);min-width:46px;padding:10px 4px;border:1px solid var(--border);
+  background:#161922;color:#f4f4f2;border-radius:11px;font:800 16px/1 var(--sans);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;transition:background .12s,border-color .12s}
+.transporte .btn-tr:active{background:#232734;transform:translateY(1px)}
+.transporte .btn-tr.peligro{border-color:rgba(229,72,77,.4)}
+.transporte .btn-tr.peligro:active{background:rgba(229,72,77,.15)}
+.transporte .btn-tr.verde{border-color:rgba(125,240,154,.4);color:#7df09a}
+.transporte .btn-tr.verde:active{background:rgba(125,240,154,.12)}
+.transporte .btn-tr:disabled{opacity:.35;cursor:not-allowed}
+
+/* v6.9: selector de playlists detectadas por la torre */
+.pl-lista{margin-top:9px;max-height:200px;overflow-y:auto;border:1px solid var(--border);
+  border-radius:11px;background:#0e0f14;display:none}
+.pl-lista .pl-item{display:flex;align-items:center;gap:9px;padding:9px 11px;border-bottom:1px solid rgba(255,255,255,.04);
+  cursor:pointer;font:700 12px/1.4 var(--sans);color:#f4f4f2}
+.pl-lista .pl-item:last-child{border-bottom:0}
+.pl-lista .pl-item:active{background:rgba(245,157,61,.08)}
+.pl-lista .pl-item .pl-nombre{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-lista .pl-item .pl-temas{font:700 10px var(--mono);color:var(--muted);flex:0 0 auto}
+.pl-lista .pl-item .pl-ico{flex:0 0 auto;color:var(--primary)}
+.pl-vacia{padding:13px;text-align:center;font:700 11px var(--sans);color:var(--muted)}
+
 .preview{margin-top:10px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#0e0f14;
   display:none;max-height:220px}
 .preview.show{display:block}
@@ -208,6 +232,14 @@ footer{text-align:center;color:#555b68;font:700 10px var(--mono);letter-spacing:
         <div class="tema" id="aireTema">—</div>
         <div class="art" id="aireArt"></div>
       </div>
+    </div>
+    <!-- v6.9: control total de RadioBOSS desde el panel -->
+    <div class="transporte" id="barraTransporte">
+      <button class="btn-tr" id="trPrev" title="Tema anterior">⏮</button>
+      <button class="btn-tr verde" id="trPlay" title="Reanudar / Play">▶</button>
+      <button class="btn-tr" id="trPause" title="Pausar">⏸</button>
+      <button class="btn-tr peligro" id="trStop" title="Detener">⏹</button>
+      <button class="btn-tr" id="trNext" title="Tema siguiente">⏭</button>
     </div>
     <div id="boxSenal" class="senal oculto">
       <span id="senalPunto" class="spunto"></span>
@@ -287,7 +319,15 @@ footer{text-align:center;color:#555b68;font:700 10px var(--mono);letter-spacing:
 
     <div class="caja-playlist">
       <div class="head"><span class="ico"><svg viewBox="0 0 24 24" width="13" height="13" fill="#f59d3d"><path d="M3 6h12v2H3zM3 10h12v2H3zM3 14h8v2H3zM16 12l6 3-6 3z"/></svg></span> Cambiar playlist de RadioBOSS</div>
-      <div class="etiq" style="margin-top:10px">Ruta del archivo .m3u / .pls (en la PC del estudio)</div>
+      <!-- v6.9: la torre detecta los .m3u/.pls de la PC del estudio -->
+      <div class="etiq" style="margin-top:10px">Elegí una playlist detectada en la PC del estudio</div>
+      <div style="display:flex;gap:7px;margin-top:5px">
+        <select id="plSelect" style="flex:1;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:#161922;color:#f4f4f2;font:700 12px var(--sans);-webkit-appearance:none">
+          <option value="">Tocá «Buscar playlists» para detectar…</option>
+        </select>
+        <button class="btn neutro" id="plBuscar" style="flex:0 0 auto">Buscar playlists</button>
+      </div>
+      <div class="etiq" style="margin-top:11px">O escribí la ruta a mano (.m3u / .pls en la PC del estudio)</div>
       <input type="text" id="plRuta" placeholder="Ej: D:\Musica\Playlists\rock90.m3u" autocomplete="off">
       <label class="directo"><input type="checkbox" id="plSonar" checked> Empezar a tocar al cargar</label>
       <label class="directo"><input type="checkbox" id="plBackup" checked> Guardar copia del playlist actual (respaldo)</label>
@@ -694,11 +734,72 @@ $("listaProx").addEventListener("click", function(e){
   });
 });
 
-/* ==================== v6.6: cambiar el playlist de RadioBOSS ==================== */
+/* ==================== v6.9: barra de transporte — control total ==================== */
+function trEnviar(tipo, labelOk){
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  msjHerr(labelOk + "…", true);
+  mandarComando({ tipo: tipo, token: token }).then(function(r){
+    if (siSesionVencida(r)) return;
+    msjHerr(r && r.resultado === "ok" ? labelOk + "." :
+            "× " + esc((r && r.resultado) || "la torre no respondió"),
+            r && r.resultado === "ok");
+  });
+}
+$("trPrev").onclick  = function(){ trEnviar("anterior", "⏮ Tema anterior"); };
+$("trPlay").onclick  = function(){ trEnviar("reanudar", "▶ Reanudando"); };
+$("trPause").onclick = function(){ trEnviar("pausar",  "⏸ Pausando"); };
+$("trStop").onclick  = function(){
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  if (!confirm("¿Detener la reproducción? (el playlist no se toca)")) return;
+  trEnviar("detener", "⏹ Deteniendo");
+};
+$("trNext").onclick  = function(){ trEnviar("saltar", "⏭ Saltando al siguiente"); };
+
+/* ==================== v6.6/v6.9: cambiar el playlist de RadioBOSS ==================== */
+/* v6.9: si el <select> tiene una playlist elegida, la usa; si no, mira el
+   input de ruta a mano. Así el DJ no necesita saber la ruta de memoria. */
+function rutaPlaylistElegida(){
+  var sel = $("plSelect").value;
+  if (sel){ return sel; }
+  return $("plRuta").value.trim();
+}
+$("plSelect").onchange = function(){
+  if ($("plSelect").value){
+    $("plRuta").value = $("plSelect").value;   // sincronizo el input
+  }
+};
+$("plBuscar").onclick = function(){
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  msjHerr("Buscando playlists .m3u/.pls en la PC del estudio…", true);
+  mandarComando({ tipo: "listar_playlists", token: token }).then(function(r){
+    if (siSesionVencida(r)) return;
+    if (r && r.resultado === "ok" && r.respuesta){
+      var items = r.respuesta.items || [];
+      var sel = $("plSelect");
+      sel.innerHTML = "";
+      if (!items.length){
+        sel.innerHTML = '<option value="">No se encontraron .m3u/.pls — escribí la ruta a mano</option>';
+        msjHerr("No se encontraron playlists .m3u/.pls en la carpeta de música. "
+                + "Podés escribir la ruta a mano abajo.", false);
+      } else {
+        sel.innerHTML = '<option value="">Elegí una playlist…</option>';
+        items.forEach(function(it){
+          var o = document.createElement("option");
+          o.value = it.ruta;
+          o.textContent = it.nombre + "  ·  " + (it.temas || 0) + " temas";
+          sel.appendChild(o);
+        });
+        msjHerr("📋 " + items.length + " playlist(s) detectadas — elegí una arriba.", true);
+      }
+    } else {
+      msjHerr("× " + esc((r && r.resultado) || "la torre no respondió"), false);
+    }
+  });
+};
 $("plIr").onclick = function(){
   if (!token){ msjHerr("Poné el PIN primero.", false); return; }
-  var ruta = $("plRuta").value.trim();
-  if (!ruta){ msjHerr("Escribí la ruta del playlist (.m3u / .pls).", false); return; }
+  var ruta = rutaPlaylistElegida();
+  if (!ruta){ msjHerr("Elegí una playlist arriba o escribí la ruta (.m3u / .pls).", false); return; }
   if (!confirm("Esto REEMPLAZA el playlist actual de RadioBOSS por:\n" + ruta + "\n¿Seguro?")) return;
   msjHerr("Cargando el playlist…", true);
   mandarComando({ tipo: "playlist", archivo: ruta,
@@ -709,6 +810,7 @@ $("plIr").onclick = function(){
       msjHerr("📂 Playlist cargado" + ($("plSonar").checked ? " y sonando" : "") +
               " (" + ((r.respuesta && r.respuesta.temas) || "?") + " temas).", true);
       $("plRuta").value = "";
+      $("plSelect").value = "";
     } else {
       msjHerr("× " + esc((r && r.resultado) || "la torre no respondió"), false);
     }
@@ -1401,7 +1503,7 @@ $("btnAvisoGuardar").onclick = function(){ guardarAviso(false, false); };
 $("btnAvisoPublicar").onclick = function(){ guardarAviso(true, false); };
 $("btnAvisoOcultar").onclick = function(){ guardarAviso(false, true); };
 
-console.log("[Panel] listo — v6.8 (comandos oficiales pos/next/loadplaylist) + señal al aire");
+console.log("[Panel] listo — v6.9 (cmd=oficiales + transporte + detectar playlists)");
 })();
 </script>
 </body>
