@@ -349,7 +349,7 @@ footer{text-align:center;color:#555b68;font:700 10px var(--mono);letter-spacing:
 
 </div>
 
-<footer>sikodark · panel privado del DJ</footer>
+<footer>sikodark · panel privado del DJ · torre <span id="verTorre">—</span></footer>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -445,6 +445,13 @@ db.collection("estado_radioboss").doc("actual").onSnapshot(function(snap){
   var e = snap.data() || {};
   ultimoEstado = e;
   salTorre = e.sal || salTorre;
+
+  /* v6.8: muestra la versión de la torre que está corriendo en el footer,
+     así el DJ ve claro si está en v6.8 (la buena) o una vieja. */
+  if (e.torre_ver){
+    var vt = $("verTorre");
+    if (vt) vt.textContent = e.torre_ver.replace(/^torre-/, "v");
+  }
 
   if (primeraLectura){
     primeraLectura = false;
@@ -1394,7 +1401,7 @@ $("btnAvisoGuardar").onclick = function(){ guardarAviso(false, false); };
 $("btnAvisoPublicar").onclick = function(){ guardarAviso(true, false); };
 $("btnAvisoOcultar").onclick = function(){ guardarAviso(false, true); };
 
-console.log("[Panel] listo — torre v6.2 (especial minucioso + carátulas) + avisos");
+console.log("[Panel] listo — v6.8 (comandos oficiales pos/next/loadplaylist) + señal al aire");
 })();
 </script>
 </body>
