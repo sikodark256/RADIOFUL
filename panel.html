@@ -66,6 +66,17 @@ button.btn.voz.grabando{background:rgba(255,90,90,.16);border-color:var(--err);c
 
 .apagada{border:1px dashed var(--border);border-radius:12px;padding:12px 14px;color:var(--muted);
   font:700 11.5px/1.5 var(--sans);text-align:center}
+
+/* v6.5: fila de señal al aire — ¿RadioBOSS está llegando de verdad al servidor? */
+.senal{display:flex;gap:12px;align-items:center;border:1px solid var(--border);border-radius:12px;
+  background:var(--secondary);padding:11px 13px;margin-top:10px}
+.senal .spunto{width:10px;height:10px;border-radius:50%;flex:0 0 10px;background:#3a3f4b}
+.senal .spunto.on{background:#7df09a;box-shadow:0 0 9px rgba(125,240,154,.55)}
+.senal .spunto.off{background:#e5484d;box-shadow:0 0 9px rgba(229,72,77,.55)}
+.senal .txt{flex:1;min-width:0}
+.senal .tag{font:800 9px var(--mono);letter-spacing:.09em;color:var(--muted);text-transform:uppercase}
+.senal .val{font:700 12.5px/1.4 var(--sans);color:#f4f4f2;margin-top:2px;word-break:break-word}
+
 .lista{margin-top:12px;display:flex;flex-direction:column;gap:7px}
 .fila-tema{display:flex;gap:11px;align-items:center;background:var(--secondary);border:1px solid var(--border);
   border-radius:13px;padding:11px 12px}
@@ -81,6 +92,9 @@ button.btn.voz.grabando{background:rgba(255,90,90,.16);border-color:var(--err);c
 .borrar{flex:0 0 auto;background:none;border:1px solid rgba(255,59,48,.4);color:var(--err);border-radius:10px;
   padding:8px 12px;font:800 14px var(--sans);cursor:pointer}
 #listaProx.sin-sesion .borrar{display:none}
+.poner{flex:0 0 auto;background:none;border:1px solid rgba(125,240,154,.45);color:var(--ok);border-radius:10px;
+  padding:8px 11px;font:800 13px var(--sans);cursor:pointer}
+#listaProx.sin-sesion .poner{display:none}
 
 .caja-especial{margin-top:14px;border:1px solid rgba(125,240,154,.3);border-radius:16px;padding:14px 13px;
   background:linear-gradient(160deg,rgba(125,240,154,.08),rgba(125,240,154,.015))}
@@ -137,6 +151,20 @@ button.btn.voz.grabando{background:rgba(255,90,90,.16);border-color:var(--err);c
 .sug .sa{font:700 10.5px/1.4 var(--sans);color:var(--muted);margin-top:2px;word-break:break-word}
 .sug-vacio{padding:11px 12px;color:var(--muted);font:700 11.5px var(--sans)}
 
+/* v6.6: botón «Al aire» en cada sugerencia (corta el tema actual) */
+.sug .aire{flex:0 0 auto;border:1px solid rgba(245,157,61,.5);background:rgba(245,157,61,.12);
+  color:var(--primary);border-radius:10px;padding:8px 11px;font:800 10px var(--sans);cursor:pointer}
+.sug .aire:active{background:rgba(245,157,61,.28)}
+.sug-txt{flex:1;min-width:0}
+
+/* v6.6: caja de cambiar el playlist de RadioBOSS */
+.caja-playlist{margin-top:14px;border:1px solid rgba(245,157,61,.3);border-radius:16px;padding:14px 13px;
+  background:linear-gradient(160deg,rgba(245,157,61,.08),rgba(245,157,61,.015))}
+.caja-playlist .head{display:flex;align-items:center;gap:8px;font:800 10px var(--mono);
+  letter-spacing:.09em;color:var(--primary);text-transform:uppercase}
+.caja-playlist .head .ico{width:24px;height:24px;flex:0 0 24px;border-radius:8px;
+  background:rgba(245,157,61,.13);display:flex;align-items:center;justify-content:center}
+
 .preview{margin-top:10px;border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#0e0f14;
   display:none;max-height:220px}
 .preview.show{display:block}
@@ -181,6 +209,15 @@ footer{text-align:center;color:#555b68;font:700 10px var(--mono);letter-spacing:
         <div class="art" id="aireArt"></div>
       </div>
     </div>
+    <div id="boxSenal" class="senal oculto">
+      <span id="senalPunto" class="spunto"></span>
+      <div class="txt">
+        <div class="tag">Señal al aire</div>
+        <div class="val" id="senalTxt">—</div>
+      </div>
+      <button class="btn neutro" id="btnEscuchar" style="flex:0 0 auto">Escuchar</button>
+    </div>
+    <audio id="audioMon" preload="none" style="display:none"></audio>
     <div id="boxApagada" class="apagada">
       <div id="txtApagada">La torre de la PC del estudio no da señal — abrí <b>arrancar_torre.bat</b> en la PC o llamala acá abajo.</div>
       <button class="btn neutro" id="btnLlamarTorre" style="margin-top:10px;width:100%">Llamar a la torre</button>
@@ -246,6 +283,16 @@ footer{text-align:center;color:#555b68;font:700 10px var(--mono);letter-spacing:
     <div class="acciones mitades">
       <button class="btn" id="btnSaltar">Saltar tema</button>
       <button class="btn neutro" id="btnReindex">Actualizar música</button>
+    </div>
+
+    <div class="caja-playlist">
+      <div class="head"><span class="ico"><svg viewBox="0 0 24 24" width="13" height="13" fill="#f59d3d"><path d="M3 6h12v2H3zM3 10h12v2H3zM3 14h8v2H3zM16 12l6 3-6 3z"/></svg></span> Cambiar playlist de RadioBOSS</div>
+      <div class="etiq" style="margin-top:10px">Ruta del archivo .m3u / .pls (en la PC del estudio)</div>
+      <input type="text" id="plRuta" placeholder="Ej: D:\Musica\Playlists\rock90.m3u" autocomplete="off">
+      <label class="directo"><input type="checkbox" id="plSonar" checked> Empezar a tocar al cargar</label>
+      <label class="directo"><input type="checkbox" id="plBackup" checked> Guardar copia del playlist actual (respaldo)</label>
+      <button class="btn" id="plIr" style="margin-top:9px;width:100%">Cargar este playlist</button>
+      <div class="nota">Reemplaza TODO el playlist actual de RadioBOSS. Con «guardar copia» te queda un backup_sikodark_…m3u junto al archivo por si querés volver.</div>
     </div>
     <div id="msjHerr" class="msj"></div>
   </section>
@@ -417,6 +464,23 @@ db.collection("estado_radioboss").doc("actual").onSnapshot(function(snap){
     $("boxAire").classList.add("oculto");
   }
 
+  /* v6.5: señal pública — ¿RadioBOSS está llegando DE VERDAD al servidor? */
+  var surl = e.stream_url || "";
+  if (surl){
+    $("boxSenal").classList.remove("oculto");
+    var sok = (e.stream_ok === true);
+    $("senalPunto").classList.remove("on","off");
+    $("senalPunto").classList.add(sok ? "on" : "off");
+    $("senalTxt").textContent = sok
+      ? "La radio está saliendo al aire"
+      : "La señal NO está llegando al servidor — revisá RadioBOSS (Transmitir)";
+    $("senalTxt").style.color = sok ? "" : "#ff9a9e";
+  } else {
+    $("boxSenal").classList.add("oculto");
+    var ma = $("audioMon");
+    if (ma && !ma.paused){ ma.pause(); ma.src = ""; $("btnEscuchar").textContent = "Escuchar"; }
+  }
+
   var prox = (e.proximos || []).slice(0, 12);
   if (!prox.length){
     $("listaProx").innerHTML = '<p class="subt" style="margin:10px 0 0">No hay temas programados después del actual.</p>';
@@ -427,6 +491,7 @@ db.collection("estado_radioboss").doc("actual").onSnapshot(function(snap){
         + '<div class="tt"><div class="t1">' + esc(t.titulo || t.artista || "—") + '</div>'
         + '<div class="t2">' + esc(t.artista || "") + '</div></div>'
         + (t.pedido ? '<span class="badge">pedido</span>' : "")
+        + '<button class="poner" data-pos="' + esc(t.pos) + '" title="Cortar el actual y poner este YA">▶</button>'
         + '<button class="borrar" data-pos="' + esc(t.pos) + '" title="Sacar del playlist">×</button>'
         + '</div>';
     }).join("");
@@ -472,6 +537,29 @@ $("btnLlamarTorre").onclick = function(){
     msjHerr("× No pude enviar la llamada (¿internet ok? ¿reglas de Firebase publicadas?).", false);
   });
 };
+
+/* ==================== v6.5: escuchar la radio desde el panel ==================== */
+$("btnEscuchar").onclick = function(){
+  var b = $("btnEscuchar"), ma = $("audioMon");
+  if (ma.paused){
+    var su = (ultimoEstado || {}).stream_url || "";
+    if (!su){ return; }
+    /* conexión SIEMPRE nueva (como streamFresca de la web pública): nunca
+       retoma por error un tema viejo que quedó en el búfer */
+    ma.src = su + (su.indexOf("?") >= 0 ? "&" : "?") + "_siko=" + Date.now();
+    b.textContent = "Conectando…";
+    ma.play().catch(function(){
+      b.textContent = "Escuchar";
+      msjHerr("× El navegador no pudo abrir el audio — probá de nuevo.", false);
+    });
+  } else {
+    ma.pause();
+    ma.src = "";
+    b.textContent = "Escuchar";
+  }
+};
+$("audioMon").onplaying = function(){ $("btnEscuchar").textContent = "Parar"; };
+$("audioMon").onpause = function(){ $("btnEscuchar").textContent = "Escuchar"; };
 
 /* ==================== PIN del DJ ==================== */
 var token = null;
@@ -574,16 +662,51 @@ $("btnReindex").onclick = function(){
 };
 
 $("listaProx").addEventListener("click", function(e){
-  var btn = e.target.closest ? e.target.closest(".borrar") : null;
-  if (!btn || !token) return;
+  var btnB = e.target.closest ? e.target.closest(".borrar") : null;
+  var btnP = e.target.closest ? e.target.closest(".poner") : null;
+  if (!btnB && !btnP) return;
+  if (!token) return;
+  var btn = btnB || btnP;
   var pos = Number(btn.getAttribute("data-pos"));
-  if (!pos || !confirm("¿Sacar la posición #" + pos + " del playlist?")) return;
+  if (!pos) return;
+  if (btnP){
+    /* v6.6: cortar el tema actual y poner YA una posición del playlist */
+    if (!confirm("¿Cortar el tema que está sonando y poner la #" + pos + " AHORA?")) return;
+    mandarComando({ tipo: "ponerahora", pos: pos, token: token }).then(function(r){
+      if (siSesionVencida(r)) return;
+      msjHerr(r && r.resultado === "ok" ? "🎬 Ya está sonando la #" + pos + "." :
+              "× " + esc((r && r.resultado) || "la torre no respondió"), r && r.resultado === "ok");
+    });
+    return;
+  }
+  if (!confirm("¿Sacar la posición #" + pos + " del playlist?")) return;
   mandarComando({ tipo: "borrar", pos: pos, token: token }).then(function(r){
     if (siSesionVencida(r)) return;
     msjHerr(r && r.resultado === "ok" ? "Posición #" + pos + " sacada." :
             "× " + esc((r && r.resultado) || "la torre no respondió"), r && r.resultado === "ok");
   });
 });
+
+/* ==================== v6.6: cambiar el playlist de RadioBOSS ==================== */
+$("plIr").onclick = function(){
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  var ruta = $("plRuta").value.trim();
+  if (!ruta){ msjHerr("Escribí la ruta del playlist (.m3u / .pls).", false); return; }
+  if (!confirm("Esto REEMPLAZA el playlist actual de RadioBOSS por:\n" + ruta + "\n¿Seguro?")) return;
+  msjHerr("Cargando el playlist…", true);
+  mandarComando({ tipo: "playlist", archivo: ruta,
+                  reproducir: $("plSonar").checked, backup: $("plBackup").checked,
+                  token: token }).then(function(r){
+    if (siSesionVencida(r)) return;
+    if (r && r.resultado === "ok"){
+      msjHerr("📂 Playlist cargado" + ($("plSonar").checked ? " y sonando" : "") +
+              " (" + ((r.respuesta && r.respuesta.temas) || "?") + " temas).", true);
+      $("plRuta").value = "";
+    } else {
+      msjHerr("× " + esc((r && r.resultado) || "la torre no respondió"), false);
+    }
+  });
+};
 
 /* ==================== ⭐ v6.2: CARÁTULAS DE iTUNES ====================
    Vía JSONP (script tag): iTunes devuelve los datos con callback y NO
@@ -1127,8 +1250,10 @@ $("inpBusca").addEventListener("input", function(){
           ? ' <span style="opacity:.55">· ' + esc(it.carpeta) + '</span>' : "";
         return '<div class="sug" data-i="' + i + '">'
           + '<span class="caratula chica" data-term="' + esc((it.artista || "") + " " + (it.titulo || it.base || "")) + '">♪</span>'
-          + '<div><div class="st">' + esc(it.titulo || it.base) + '</div>'
-          + '<div class="sa">' + esc(it.artista) + extra + '</div></div></div>';
+          + '<div class="sug-txt"><div class="st">' + esc(it.titulo || it.base) + '</div>'
+          + '<div class="sa">' + esc(it.artista) + extra + '</div></div>'
+          + '<button class="aire" title="Cortar el tema actual y poner este YA">Al aire</button>'
+          + '</div>';
       }).join("");
       $("sugs").classList.add("show");
       Array.prototype.forEach.call($("sugs").querySelectorAll(".caratula"), function(el, idx){
@@ -1139,6 +1264,24 @@ $("inpBusca").addEventListener("input", function(){
           ev.preventDefault();
           var it = res[Number(el.dataset.i)];
           if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+          /* v6.6: el botón «Al aire» CORTA el tema actual y pone este YA */
+          if (ev.target.closest && ev.target.closest(".aire")){
+            if (!confirm("¿Cortar el tema que está sonando y poner «" + (it.titulo || it.base) + "» AHORA?")) return;
+            msjHerr("Cambiando al aire <b>" + esc(it.titulo || it.base) + "</b>…", true);
+            mandarComando({ tipo: "cambiar", archivo: it.ruta,
+                            banda: it.artista || "", tema: it.titulo || it.base || "",
+                            token: token }).then(function(r){
+              if (siSesionVencida(r)) return;
+              if (r && r.resultado === "ok"){
+                msjHerr("🎬 Cambiado — ya está sonando.", true);
+                $("sugs").classList.remove("show");
+                $("inpBusca").value = "";
+              } else {
+                msjHerr("× " + esc((r && r.resultado) || "la torre no respondió"), false);
+              }
+            });
+            return;
+          }
           msjHerr("Programando <b>" + esc(it.titulo || it.base) + "</b>…", true);
           mandarComando({ tipo: "insertar", archivo: it.ruta, donde: "siguiente", token: token }).then(function(r){
             if (siSesionVencida(r)) return;
