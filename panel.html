@@ -96,6 +96,41 @@ button.btn.voz.grabando{background:rgba(255,90,90,.16);border-color:var(--err);c
   padding:8px 11px;font:800 13px var(--sans);cursor:pointer}
 #listaProx.sin-sesion .poner{display:none}
 
+/* v6.10: barra de la lista COMPLETA — contador + buscador (playlists largos) */
+.lista-bar{margin-top:14px}
+.lista-cont{font:800 10px var(--mono);letter-spacing:.09em;color:var(--muted);text-transform:uppercase}
+.lista-bfila{display:flex;gap:7px;margin-top:8px}
+.lista-bfila input{flex:1;min-width:0;font-size:12px;padding:10px 12px}
+.lista-limpiar{flex:0 0 auto;background:none;border:1px solid #33373f;border-radius:11px;
+  color:var(--muted);padding:8px 13px;font:800 14px var(--sans);cursor:pointer}
+.lista-mas{margin-top:10px}
+.mas-nota{font:700 10.5px/1.5 var(--sans);color:var(--muted);text-align:center;margin:8px 0 0}
+
+/* v6.11: COLA siguiente — el check «+» de cada fila y la caja con el orden */
+.fila-tema .cola-btn{flex:0 0 32px;height:32px;border:1px solid #33373f;border-radius:10px;
+  background:none;color:var(--muted);font:800 15px/1 var(--sans);cursor:pointer}
+.fila-tema .cola-btn.on{background:rgba(125,240,154,.16);border-color:rgba(125,240,154,.5);color:var(--ok)}
+.fila-tema.es-cola{border-color:rgba(125,240,154,.5)}
+#listaProx.sin-sesion .cola-btn{display:none}
+.caja-cola{margin-top:12px;border:1px solid rgba(125,240,154,.35);border-radius:16px;padding:13px;
+  background:linear-gradient(160deg,rgba(125,240,154,.08),rgba(125,240,154,.015))}
+.caja-cola .head{display:flex;align-items:center;gap:8px;font:800 10px var(--mono);
+  letter-spacing:.09em;color:var(--ok);text-transform:uppercase}
+.caja-cola .head .ico{width:24px;height:24px;flex:0 0 24px;border-radius:8px;
+  background:rgba(125,240,154,.13);display:flex;align-items:center;justify-content:center}
+.caja-cola .head .n{margin-left:auto;font:800 10px var(--mono);color:var(--muted)}
+.caja-cola .vaciar{flex:0 0 auto;background:none;border:1px solid #33373f;border-radius:9px;
+  color:var(--muted);padding:6px 10px;font:800 11px var(--sans);cursor:pointer}
+.cola-filas{margin-top:9px;display:flex;flex-direction:column;gap:6px}
+.cola-fila{display:flex;align-items:center;gap:9px;background:var(--secondary);border-radius:11px;padding:9px 11px}
+.cola-fila .orden{flex:0 0 22px;height:22px;border-radius:50%;background:rgba(125,240,154,.16);
+  color:var(--ok);font:800 11px/22px var(--sans);text-align:center}
+.cola-fila .ct{flex:1;min-width:0;font:800 12px/1.3 var(--sans);word-break:break-word}
+.cola-fila .ct small{display:block;font:700 10px/1.4 var(--sans);color:var(--muted)}
+.cola-fila .sacar{flex:0 0 auto;background:none;border:none;color:var(--muted);
+  font:800 16px/1 var(--sans);cursor:pointer}
+.cola-nota{margin-top:9px;font:700 10.5px/1.6 var(--sans);color:var(--muted)}
+
 .caja-especial{margin-top:14px;border:1px solid rgba(125,240,154,.3);border-radius:16px;padding:14px 13px;
   background:linear-gradient(160deg,rgba(125,240,154,.08),rgba(125,240,154,.015))}
 .caja-especial .head{display:flex;align-items:center;gap:8px;font:800 10px var(--mono);
@@ -262,7 +297,29 @@ footer{text-align:center;color:#555b68;font:700 10px var(--mono);letter-spacing:
         Tip: una sola vez, doble clic en <b>instalar_autoarranque.bat</b> y nunca más vas a tener que abrirla a mano.
       </div>
     </div>
+    <!-- v6.10: barra de la lista COMPLETA — contador + buscador entre cientos de temas -->
+    <div class="lista-bar oculto" id="listaBar">
+      <div class="lista-cont" id="listaCont">Lo que se viene</div>
+      <div class="lista-bfila">
+        <input type="text" id="listaBusca" placeholder="Buscar en la lista (banda o tema)…" maxlength="60" autocomplete="off">
+        <button class="lista-limpiar" id="listaLimpiar" title="Limpiar la búsqueda">×</button>
+      </div>
+    </div>
+    <!-- v6.11: COLA siguiente — lo que marcás con el check toca en ese orden -->
+    <div id="cajaCola" class="caja-cola oculto">
+      <div class="head">
+        <span class="ico"><svg viewBox="0 0 24 24" width="13" height="13" fill="#7df09a"><path d="M4 6h16v2H4zM4 11h16v2H4zM4 16h10v2H4zM17 14l5 3-5 3z"/></svg></span>
+        Cola — lo que toca después
+        <span class="n" id="colaCont"></span>
+        <button class="vaciar" id="colaVaciar">Vaciar</button>
+      </div>
+      <div class="cola-filas" id="colaFilas"></div>
+      <div class="cola-nota">Los temas que marcás con el check verde tocan uno detrás del otro, en este orden, ni bien termina el que está al aire. La ⏭ también salta al primero de la cola. Cada uno se saca con el ✕.</div>
+    </div>
     <div id="listaProx" class="lista"></div>
+    <div class="lista-mas oculto" id="listaMas">
+      <button class="btn neutro grande" id="btnListaTodos">Ver todos</button>
+    </div>
   </section>
 
   <section class="card" id="cardPin">
@@ -490,7 +547,8 @@ db.collection("estado_radioboss").doc("actual").onSnapshot(function(snap){
      así el DJ ve claro si está en v6.8 (la buena) o una vieja. */
   if (e.torre_ver){
     var vt = $("verTorre");
-    if (vt) vt.textContent = e.torre_ver.replace(/^torre-/, "v");
+    /* v6.10: 'torre-v6.10' → 'v6.10' (el footer ya pone la palabra torre) */
+    if (vt) vt.textContent = e.torre_ver.replace(/^torre-/, "");
   }
 
   if (primeraLectura){
@@ -528,20 +586,10 @@ db.collection("estado_radioboss").doc("actual").onSnapshot(function(snap){
     if (ma && !ma.paused){ ma.pause(); ma.src = ""; $("btnEscuchar").textContent = "Escuchar"; }
   }
 
-  var prox = (e.proximos || []).slice(0, 12);
-  if (!prox.length){
-    $("listaProx").innerHTML = '<p class="subt" style="margin:10px 0 0">No hay temas programados después del actual.</p>';
-  } else {
-    $("listaProx").innerHTML = prox.map(function(t){
-      return '<div class="fila-tema' + (t.pedido ? " es-pedido" : "") + '">'
-        + '<span class="pos">#' + esc(t.pos) + '</span>'
-        + '<div class="tt"><div class="t1">' + esc(t.titulo || t.artista || "—") + '</div>'
-        + '<div class="t2">' + esc(t.artista || "") + '</div></div>'
-        + (t.pedido ? '<span class="badge">pedido</span>' : "")
-        + '<button class="poner" data-pos="' + esc(t.pos) + '" title="Cortar el actual y poner este YA">▶</button>'
-        + '<button class="borrar" data-pos="' + esc(t.pos) + '" title="Sacar del playlist">×</button>'
-        + '</div>';
-    }).join("");
+  if (!LISTA.viva){
+    /* v6.10: mientras no llegó la lista completa (torre vieja o primer
+       segundo de la carga) muestro la vista previa liviana de 12 */
+    pintarPrevia(e.proximos || [], e.proximos_total);
   }
 }, function(err){
   console.log("[Panel] sin estado:", err && err.code);
@@ -552,6 +600,231 @@ db.collection("estado_radioboss").doc("actual").onSnapshot(function(snap){
 /* v6.3: re-chequeo cada 20s — si la torre deja de escribir, en menos de
    1 minuto el panel la muestra apagada sin depender de la hora del doc */
 setInterval(actualizarEstadoTorre, 20000);
+
+/* ==================== v6.10: lista COMPLETA de próximos ==================== */
+/* La torre v6.10 publica TODOS los temas que vienen en estado_radioboss/
+   playlist (documento aparte del estado liviano: pesa más y solo se
+   reescribe cuando el playlist cambió). Acá se muestran con contador,
+   buscador y «Ver todos» — antes se veían 12 nomás y en un playlist de
+   100+ el resto quedaba escondido. */
+var LISTA = {temas: [], viva: false, expandida: false, filtro: ""};
+var LISTA_PREVIA = 30;          /* filas visibles antes de «Ver todos» */
+var LISTA_TOPE_RENDER = 1000;   /* tope de filas dibujadas (TV/celular liviano) */
+
+function filaListaHtml(t){
+  return '<div class="fila-tema' + (t.pedido ? " es-pedido" : "") + '">'
+    + '<span class="pos">#' + esc(t.pos) + '</span>'
+    + '<div class="tt"><div class="t1">' + esc(t.titulo || t.artista || "—") + '</div>'
+    + '<div class="t2">' + esc(t.artista || "") + '</div></div>'
+    + (t.pedido ? '<span class="badge">pedido</span>' : "")
+    + '<button class="cola-btn" data-archivo="' + esc(t.archivo || "")
+      + '" data-artista="' + esc(t.artista || "") + '" data-titulo="' + esc(t.titulo || "")
+      + '" data-pos="' + esc(t.pos) + '" title="Marcar como SIGUIENTE (la cola)">+</button>'
+    + '<button class="poner" data-pos="' + esc(t.pos) + '" title="Cortar el actual y poner este YA">▶</button>'
+    + '<button class="borrar" data-pos="' + esc(t.pos) + '" title="Sacar del playlist">×</button>'
+    + '</div>';
+}
+
+function filtrarTemasLista(temas, filtro){
+  if (!filtro) return temas;
+  return temas.filter(function(t){
+    return (normTxt(t.titulo || "") + " " + normTxt(t.artista || "")).indexOf(filtro) !== -1;
+  });
+}
+
+function planLista(temas, filtro, expandida){
+  /* PUREZA a propósito: decide QUÉ se ve sin tocar el DOM — así se puede
+     probar sin navegador (scripts/prueba_lista_panel.py). */
+  var visibles = filtrarTemasLista(temas, filtro);
+  var todo = !!filtro || !!expandida;   /* con filtro se ven TODOS los que coinciden */
+  var corte = todo ? LISTA_TOPE_RENDER : LISTA_PREVIA;
+  return {
+    visibles: visibles,
+    filas: visibles.slice(0, corte),
+    recortado: visibles.length > corte,
+    verTodos: !filtro && temas.length > LISTA_PREVIA,
+    colapsado: !todo
+  };
+}
+
+function pintarLista(){
+  var bar = $("listaBar"), mas = $("listaMas"), cont = $("listaProx");
+  if (!LISTA.viva){
+    bar.classList.add("oculto"); mas.classList.add("oculto");
+    return;
+  }
+  var total = LISTA.temas.length;
+  if (!total){
+    bar.classList.add("oculto"); mas.classList.add("oculto");
+    cont.innerHTML = '<p class="subt" style="margin:10px 0 0">No hay temas programados después del actual.</p>';
+    return;
+  }
+  bar.classList.remove("oculto");
+  var p = planLista(LISTA.temas, LISTA.filtro, LISTA.expandida);
+  var crudo = $("listaBusca").value.trim();
+  $("listaCont").textContent = LISTA.filtro
+    ? p.visibles.length + (p.visibles.length === 1 ? " tema de " : " temas de ")
+      + total + " con ese filtro"
+    : "Se " + (total === 1 ? "viene 1 tema" : "vienen " + total + " temas");
+  var html = "";
+  if (!p.filas.length && LISTA.filtro){
+    html = '<p class="subt" style="margin:10px 0 0">Nada con «' + esc(crudo) + '» en la lista.</p>';
+  } else {
+    html = p.filas.map(filaListaHtml).join("");
+  }
+  if (p.recortado){
+    html += '<p class="mas-nota">…y ' + (p.visibles.length - p.filas.length)
+      + " más — escribí algo en el buscador para encontrarlos.</p>";
+  }
+  cont.innerHTML = html;
+  if (p.verTodos){
+    mas.classList.remove("oculto");
+    $("btnListaTodos").textContent = LISTA.expandida ? "Ver menos" : "Ver todos (" + total + ")";
+  } else {
+    mas.classList.add("oculto");
+  }
+  marcarCola();                     /* v6.11: checks de la cola en las filas */
+}
+
+function pintarPrevia(prox, total){
+  /* Torre v6.9 (o el primer instante con la v6.10): la vista previa
+     liviana de 12 que viaja en el estado de siempre. */
+  $("listaBar").classList.add("oculto");
+  $("listaMas").classList.add("oculto");
+  if (!prox.length){
+    $("listaProx").innerHTML = '<p class="subt" style="margin:10px 0 0">No hay temas programados después del actual.</p>';
+    return;
+  }
+  var html = prox.slice(0, 12).map(filaListaHtml).join("");
+  if (typeof total === "number" && total > prox.length){
+    html += '<p class="mas-nota">…y ' + (total - prox.length)
+      + " más — la lista completa llega solita con la torre v6.10 (si no llega en un minuto, actualizá torre_sikodark.py en la PC del estudio).</p>";
+  }
+  $("listaProx").innerHTML = html;
+  marcarCola();                     /* v6.11: checks de la cola en las filas */
+}
+
+db.collection("estado_radioboss").doc("playlist").onSnapshot(function(snap){
+  if (!snap.exists) return;                 /* torre vieja: sigue la vista previa */
+  var d = snap.data() || {};
+  LISTA.temas = d.temas || [];
+  LISTA.viva = true;
+  pintarLista();
+}, function(err){
+  console.log("[Panel] sin lista completa:", err && err.code);
+});
+
+var tListaBusca = null;
+$("listaBusca").addEventListener("input", function(){
+  clearTimeout(tListaBusca);
+  var v = $("listaBusca").value;
+  tListaBusca = setTimeout(function(){
+    LISTA.filtro = normTxt(v).trim();
+    pintarLista();
+  }, 180);
+});
+$("listaLimpiar").onclick = function(){
+  $("listaBusca").value = "";
+  LISTA.filtro = "";
+  pintarLista();
+};
+$("btnListaTodos").onclick = function(){
+  LISTA.expandida = !LISTA.expandida;
+  pintarLista();
+};
+window.__sikoLista = { lista: LISTA, pintar: pintarLista,
+                       plan: planLista, fila: filaListaHtml };   /* prueba/diagnóstico */
+
+/* ==================== v6.11: COLA siguiente ==================== */
+/* El DJ marca temas de la lista con el check «+» y tocan uno detrás del
+   otro ni bien termina el que está al aire. La cola vive en
+   estado_radioboss/cola (las reglas YA lo permiten) y la TORRE la
+   aplica: marca el primero como siguiente (setnexttrack) y lo saca
+   cuando entra al aire. Guardamos ARCHIVO (no posición) para que los
+   saltos/borrados no la rompan. */
+var COLA = {items: [], viva: false};
+var COLA_MAX = 50;
+var colaDoc = db.collection("estado_radioboss").doc("cola");
+colaDoc.onSnapshot(function(snap){
+  var d = snap.exists ? (snap.data() || {}) : {};
+  var arr = Array.isArray(d.items) ? d.items : [];
+  COLA.items = arr.filter(function(i){ return i && i.archivo; });
+  COLA.viva = true;
+  pintarCola();
+  marcarCola();
+}, function(err){
+  console.log("[Panel] sin cola:", err && err.code);
+  COLA.viva = false;
+});
+
+function colaTiene(archivo){
+  return COLA.items.some(function(i){ return i && i.archivo === archivo; });
+}
+function colaGuardar(items, msj){
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  if (items.length > COLA_MAX) items = items.slice(0, COLA_MAX);
+  colaDoc.set({ items: items, actualizado: Date.now() }).then(function(){
+    if (msj) msjHerr(msj, true);
+  }).catch(function(e){
+    msjHerr("× No pude guardar la cola (" + esc((e && e.code) || "error") + ").", false);
+  });
+}
+function colaToggle(t){
+  if (!t.archivo){ msjHerr("Ese tema no informa el archivo — actualizá la torre a v6.11.", false); return; }
+  if (colaTiene(t.archivo)){
+    colaGuardar(COLA.items.filter(function(i){ return i.archivo !== t.archivo; }),
+                "Sacado de la cola.");
+  } else {
+    if (COLA.items.length >= COLA_MAX){ msjHerr("La cola está llena (" + COLA_MAX + " temas).", false); return; }
+    colaGuardar(COLA.items.concat([{archivo: t.archivo, artista: t.artista || "",
+                                    titulo: t.titulo || "", pos: t.pos || 0}]),
+                "✔ Entra a la cola: toca después del que está al aire.");
+  }
+}
+function pintarCola(){
+  var caja = $("cajaCola"), filas = $("colaFilas");
+  if (!caja || !filas) return;
+  if (!COLA.items.length){
+    caja.classList.add("oculto");
+    filas.innerHTML = "";
+    return;
+  }
+  caja.classList.remove("oculto");
+  $("colaCont").textContent = COLA.items.length === 1 ? "1 tema" : COLA.items.length + " temas";
+  filas.innerHTML = COLA.items.map(function(i, ix){
+    return '<div class="cola-fila"><span class="orden">' + (ix + 1) + '</span>'
+      + '<div class="ct">' + esc(i.titulo || i.artista || "—")
+      + '<small>' + esc(i.artista || "") + '</small></div>'
+      + '<button class="sacar" data-archivo="' + esc(i.archivo)
+      + '" title="Sacar de la cola">×</button></div>';
+  }).join("");
+}
+$("colaVaciar").onclick = function(){
+  if (!COLA.items.length) return;
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  if (!confirm("¿Vaciar la cola? (el playlist de RadioBOSS no se toca)")) return;
+  colaGuardar([], "Cola vacía.");
+};
+$("colaFilas").addEventListener("click", function(e){
+  var b = e.target.closest ? e.target.closest(".sacar") : null;
+  if (!b) return;
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  colaGuardar(COLA.items.filter(function(i){ return i.archivo !== b.getAttribute("data-archivo"); }),
+              "Sacado de la cola.");
+});
+function marcarCola(){
+  var botones = document.querySelectorAll("#listaProx .cola-btn");
+  for (var k = 0; k < botones.length; k++){
+    var b = botones[k];
+    var fila = b.closest ? b.closest(".fila-tema") : null;
+    var on = colaTiene(b.getAttribute("data-archivo") || "");
+    b.classList.toggle("on", on);
+    b.textContent = on ? "✓" : "+";
+    if (fila) fila.classList.toggle("es-cola", on);
+  }
+}
+window.__sikoCola = { cola: COLA, pintar: pintarCola, marcar: marcarCola,
+                      tiene: colaTiene, toggle: colaToggle };   /* prueba/diagnóstico */
 
 /* ==================== v6.3: llamar a la torre ==================== */
 $("btnLlamarTorre").onclick = function(){
@@ -711,8 +984,18 @@ $("btnReindex").onclick = function(){
 $("listaProx").addEventListener("click", function(e){
   var btnB = e.target.closest ? e.target.closest(".borrar") : null;
   var btnP = e.target.closest ? e.target.closest(".poner") : null;
-  if (!btnB && !btnP) return;
-  if (!token) return;
+  var btnC = e.target.closest ? e.target.closest(".cola-btn") : null;
+  if (!btnB && !btnP && !btnC) return;
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  if (btnC){
+    /* v6.11: marcar / desmarcar como SIGUIENTE (la cola) — no pide
+       confirmación: no corta nada ahora, solo arma la fila de lo que viene */
+    colaToggle({ archivo: btnC.getAttribute("data-archivo") || "",
+                 artista: btnC.getAttribute("data-artista") || "",
+                 titulo: btnC.getAttribute("data-titulo") || "",
+                 pos: Number(btnC.getAttribute("data-pos")) || 0 });
+    return;
+  }
   var btn = btnB || btnP;
   var pos = Number(btn.getAttribute("data-pos"));
   if (!pos) return;
@@ -1031,8 +1314,11 @@ window.__sikoVoz = { parsear: parsearPedido, procesar: procesarPedidoVoz };   /*
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 var vozRec = null, vozActiva = false;
 if (!SR){
+  /* TV (webOS), consolas y navegadores viejos: no tienen reconocimiento
+     de voz. Se ve CLARO en el botón y no se rompe nada — se escribe. */
   $("espVoz").disabled = true;
-  $("espVoz").title = "Tu navegador no soporta voz — escribí las bandas";
+  $("espVoz").textContent = "Voz ✗";
+  $("espVoz").title = "Este dispositivo no soporta voz (TV, consolas, navegadores viejos) — escribí las bandas en el cuadro y listo";
 } else {
   vozRec = new SR();
   vozRec.lang = "es-AR";
@@ -1503,7 +1789,7 @@ $("btnAvisoGuardar").onclick = function(){ guardarAviso(false, false); };
 $("btnAvisoPublicar").onclick = function(){ guardarAviso(true, false); };
 $("btnAvisoOcultar").onclick = function(){ guardarAviso(false, true); };
 
-console.log("[Panel] listo — v6.9 (cmd=oficiales + transporte + detectar playlists)");
+console.log("[Panel] listo — v6.11 (lista completa + COLA siguiente + panel que se abre solo)");
 })();
 </script>
 </body>
