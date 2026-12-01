@@ -87,6 +87,11 @@ button.btn.voz.grabando{background:rgba(255,90,90,.16);border-color:var(--err);c
 .fila-tema .tt{flex:1;min-width:0}
 .fila-tema .t1{font:800 13px/1.35 var(--sans);color:#f4f4f2;word-break:break-word}
 .fila-tema .t2{font:700 11px/1.4 var(--sans);color:var(--muted);margin-top:2px;word-break:break-word}
+/* v6.12: carátula de iTunes en cada fila de la lista de próximos */
+.fila-tema .car-mini{flex:0 0 44px;width:44px;height:44px;border-radius:9px;overflow:hidden;
+  background:#0e0f14;border:1px solid var(--border);display:flex;align-items:center;
+  justify-content:center;font-size:20px;color:var(--muted)}
+.fila-tema .car-mini img{width:100%;height:100%;object-fit:cover;display:block}
 .badge{flex:0 0 auto;font:800 9px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--primary);
   border:1px solid rgba(245,157,61,.45);border-radius:999px;padding:4px 9px;background:rgba(245,157,61,.08)}
 .borrar{flex:0 0 auto;background:none;border:1px solid rgba(255,59,48,.4);color:var(--err);border-radius:10px;
@@ -612,8 +617,13 @@ var LISTA_PREVIA = 30;          /* filas visibles antes de «Ver todos» */
 var LISTA_TOPE_RENDER = 1000;   /* tope de filas dibujadas (TV/celular liviano) */
 
 function filaListaHtml(t){
+  /* v6.12: carátula de iTunes al lado de cada tema. El término de búsqueda
+     es 'artista titulo' (lo mismo que usa el reproductor del oyente). Si el
+     tag estaba vacío y la torre lo recuperó del archivo, igual llega acá. */
+  var term = ((t.artista || "") + " " + (t.titulo || "")).trim();
   return '<div class="fila-tema' + (t.pedido ? " es-pedido" : "") + '">'
     + '<span class="pos">#' + esc(t.pos) + '</span>'
+    + '<span class="car-mini" data-term="' + esc(term) + '">♪</span>'
     + '<div class="tt"><div class="t1">' + esc(t.titulo || t.artista || "—") + '</div>'
     + '<div class="t2">' + esc(t.artista || "") + '</div></div>'
     + (t.pedido ? '<span class="badge">pedido</span>' : "")
@@ -623,6 +633,32 @@ function filaListaHtml(t){
     + '<button class="poner" data-pos="' + esc(t.pos) + '" title="Cortar el actual y poner este YA">▶</button>'
     + '<button class="borrar" data-pos="' + esc(t.pos) + '" title="Sacar del playlist">×</button>'
     + '</div>';
+}
+
+/* v6.12: IntersectionObserver para cargar carátulas SOLO de las filas
+   visibles. En un playlist de 900 temas no tiene sentido pedir 900
+   carátulas a iTunes — pedimos las que el DJ está mirando. */
+var _obsCaratulas = null;
+function observarCaratulas(){
+  if (!("IntersectionObserver" in window)){
+    /* fallback: cargar todas las visibles de una (TV vieja, navegador
+       sin IO) */
+    var els = document.querySelectorAll("#listaProx .car-mini[data-term]:not([data-hecha])");
+    Array.prototype.forEach.call(els, cargarCaratula);
+    return;
+  }
+  if (!_obsCaratulas){
+    _obsCaratulas = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (e.isIntersecting){
+          cargarCaratula(e.target);
+          _obsCaratulas.unobserve(e.target);
+        }
+      });
+    }, {rootMargin: "100px"});
+  }
+  var els = document.querySelectorAll("#listaProx .car-mini[data-term]:not([data-hecha])");
+  Array.prototype.forEach.call(els, function(el){ _obsCaratulas.observe(el); });
 }
 
 function filtrarTemasLista(temas, filtro){
@@ -684,6 +720,7 @@ function pintarLista(){
     mas.classList.add("oculto");
   }
   marcarCola();                     /* v6.11: checks de la cola en las filas */
+  observarCaratulas();              /* v6.12: carátulas de iTunes de las filas visibles */
 }
 
 function pintarPrevia(prox, total){
@@ -702,6 +739,7 @@ function pintarPrevia(prox, total){
   }
   $("listaProx").innerHTML = html;
   marcarCola();                     /* v6.11: checks de la cola en las filas */
+  observarCaratulas();              /* v6.12: carátulas de iTunes de las filas visibles */
 }
 
 db.collection("estado_radioboss").doc("playlist").onSnapshot(function(snap){
