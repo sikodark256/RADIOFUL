@@ -1693,6 +1693,69 @@ async function conectarMetadata() {
   });
 }
 
+/* =========================================================
+   ⭐ v43 — FORZAR RESINCRONIZACIÓN al reabrir el player
+   ---------------------------------------------------------
+   Cuando el player se reabre (bfcache) o vuelve de background,
+   la carátula puede quedar mostrando un tema de la sesión
+   anterior porque `ultimoTitulo` se preservó y `setTrack` salta
+   el tema actual. Además los timers del polling pueden no
+   reactivarse bien en móvil tras el bfcache.
+   Esta función:
+     1. Resetea `ultimoTitulo` → el próximo `setTrack` no se salta.
+     2. Cancela búsquedas de carátula en vuelo (coverToken++).
+     3. Dispara UNA consulta inmediata a Zeno (sin esperar al timer).
+     4. Safety net: si en 6s no llegó metadata, resetea la carátula
+        a LOGO para que no quede congelada en un tema viejo.
+   ========================================================= */
+let _resyncSafetyTimer = null;
+function forzarResincronizacion(){
+  try {
+    console.log("[Resync] 🔄 Forzando resincronización metadata + carátula");
+    /* 1. Resetear ultimoTitulo → el próximo setTrack no se saltea */
+    ultimoTitulo = "";
+    /* 2. Cancelar búsquedas de carátula en vuelo */
+    coverToken++;
+    /* 3. Consulta inmediata de metadata (sin depender de timers) */
+    (async function(){
+      try {
+        const r = await fetchConProxy(ZENO_REST_URL);
+        if (!r || !r.ok){
+          console.warn("[Resync] Respuesta no OK de Zeno");
+          return;
+        }
+        const d = await r.json();
+        let streamTitle = null;
+        if (d.streamTitle) streamTitle = d.streamTitle;
+        else if (d.mount && d.mount.streamTitle) streamTitle = d.mount.streamTitle;
+        else if (d.now_playing && d.now_playing.song) {
+          const np = d.now_playing.song;
+          streamTitle = `${np.artist || ""} - ${np.title || ""}`.trim();
+        }
+        if (streamTitle){
+          console.log("[Resync] ✅ Metadata recibida:", streamTitle);
+          procesarMetadataRaw(streamTitle);
+        } else {
+          console.warn("[Resync] Respuesta sin streamTitle");
+        }
+      } catch(e){
+        console.warn("[Resync] Error en consulta inmediata:", e.message);
+      }
+    })();
+    /* 4. Safety net: si en 6s no llegó metadata, resetear carátula */
+    if (_resyncSafetyTimer) clearTimeout(_resyncSafetyTimer);
+    _resyncSafetyTimer = setTimeout(function(){
+      _resyncSafetyTimer = null;
+      if (!ultimoTitulo){
+        console.log("[Resync] ⚠️ Sin metadata tras 6s — carátula a LOGO");
+        cover = null;
+        if (coverEl) coverEl.src = LOGO;
+        quitarTemaCaratula();
+      }
+    }, 6000);
+  } catch(e){ console.warn("[Resync] Error:", e.message); }
+}
+
 /* ⭐ Hook: cuando el usuario le da play, activar fast poll */
 const _origPlay = audio.play?.bind(audio);
 if (_origPlay){
@@ -1926,7 +1989,7 @@ ultimoTitulo = "";
 /* ⭐ Safety net: si después de 8s no llegó metadata, no pasa nada
    (simplemente no hay info, el player sigue funcionando) */
 
-console.log("🧠 Sikodark Radio v42 — sin 'Programá tu tema', historial 12 en fila de 3, fondo que toma los colores de cada tapa");
+console.log("🧠 Sikodark Radio v43 — carátula se resincroniza al reabrir el player (bfcache + visibilitychange)");
 </script>
 
 <!-- ===== 📊 SEGUIMIENTO + 🔔 PUSH — Firebase ===== -->
@@ -2122,9 +2185,11 @@ iniciarPush();
 
       /* Si estuvo más de 8s en background, forzar refresco de metadata */
       if (tiempoInactivo > 8000){
-        /* ⭐ NO tocar cover ni ultimoTitulo — solo activar fast poll.
-           El polling trae la metadata nueva y setTrack la procesa solo
-           si la canción cambió. */
+        /* ⭐ v43: forzar resincronización de carátula + metadata.
+           Antes NO se tocaba cover ni ultimoTitulo, pero eso dejaba la
+           carátula congelada en el tema anterior si el polling no llegaba
+           a disparar tras volver de background. Ahora forzamos el refresco. */
+        forzarResincronizacion();
         activarFastPoll();
 
         if (isPlaying && audio.paused){
@@ -2172,6 +2237,13 @@ iniciarPush();
   window.addEventListener("pageshow", function(e){
     if (e && e.persisted){
       console.log("[Anti-freeze] Página restaurada del bfcache — resincronizando");
+      /* ⭐ v43: forzar resincronización completa de carátula + metadata
+         para que no quede mostrando el tema de la sesión anterior.
+         El bfcache congela TODO el estado JS (coverEl.src, ultimoTitulo,
+         cover), y los timers del polling pueden no reactivarse bien en
+         móvil. Esta consulta inmediata garantiza que la carátula se
+         actualice al tema que está sonando AHORA. */
+      forzarResincronizacion();
       activarFastPoll();
       /* ⭐ v41: solo reconectar si el audio NO avanza; si suena, no se toca */
       if (isPlaying && (audio.paused || audio.error)) reconectar();
