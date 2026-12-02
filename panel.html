@@ -1056,46 +1056,69 @@ function mostrarPin(){
 pintarBorradores();
 if (token) mostrarSesion();
 
+/* v6.14: si hay token guardado, verificarlo al toque con un ping.
+   Cada vez que la torre reinicia, las sesiones se borran (viven en la
+   memoria de la torre) — antes el panel mostraba «DJ conectado» con un
+   token muerto y el primer comando lo tiraba al login a mitad de uso. */
+if (token){
+  mandarComando({ tipo: "ping", token: token }, 20000).then(function(r){
+    if (r && r.resultado === "ok") return;          /* sesión viva */
+    token = null;
+    try{ localStorage.removeItem("sikodark-panel-token"); }catch(e){}
+    mostrarPin();
+    msjPin("La torre reinició y la sesión venció — volvé a poner el PIN.", false);
+  });
+}
+
 $("btnEntrar").onclick = function(){
   var pin = $("inpPin").value.trim();
   if (!pin) return;
-  /* v6.13: la torre publica 'sal' en el latido (cada 15s) incluso con
-     RadioBOSS caído. Si no hay sal Y la torre está viva, es que todavía
-     no llegó el primer latido → esperar y reintentar, no asustar al DJ
-     con 'torre apagada'. Si no hay sal y la torre está sin señal, sí
-     está apagada de verdad. */
-  var viva = ultimaEscritura > 0 && Date.now() - ultimaEscritura < 45000;
-  if (!salTorre){
-    if (viva){
-      msjPin("Esperando a que la torre envíe la clave… probá de nuevo en 2 segundos.", false);
-      return;
-    }
-    msjPin("La torre de la PC del estudio está apagada — abrí <b>arrancar_torre.bat</b> primero.", false);
-    return;
-  }
   if (!window.crypto || !crypto.subtle){ msjPin("Tu navegador no soporta el ingreso seguro.", false); return; }
   $("btnEntrar").disabled = true;
   $("btnEntrar").textContent = "…";
-  var salUsado = salTorre;   /* capturo el sal con el que hasheo para comparar */
-  sha256Hex(pin + ":" + salTorre).then(function(hash){
+  /* v6.14: pedir el sal FRESCO a Firestore justo antes de hashear.
+     Antes se usaba el salTorre del snapshot, que puede estar VIEJO si la
+     torre reinició (cada reinicio cambia el sal) y el snapshot del panel
+     venía atrasado (pestaña en segundo plano, bfcache…). Con el sal
+     viejo, el PIN correcto daba "PIN incorrecto" y el DJ quedaba afuera.
+     El .get() va al servidor (no a la caché local de Firestore). */
+  db.collection("estado_radioboss").doc("actual").get().then(function(doc){
+    var sal = (doc.exists && doc.data() && doc.data().sal) || salTorre || "";
+    salTorre = sal || salTorre;                 /* sincronizo el caché */
+    if (!sal){
+      var viva = ultimaEscritura > 0 && Date.now() - ultimaEscritura < 45000;
+      $("btnEntrar").disabled = false;
+      $("btnEntrar").textContent = "Entrar";
+      msjPin(viva
+        ? "La torre está viva pero todavía no publicó la clave — esperá 15 s y probá de nuevo."
+        : "La torre de la PC del estudio está apagada — abrí <b>arrancar_torre.bat</b> primero.", false);
+      return null;
+    }
+    return sha256Hex(pin + ":" + sal);
+  }).then(function(hash){
+    if (!hash) return null;                    /* ya mostramos el mensaje */
     return mandarComando({ tipo: "auth", hash: hash });
   }).then(function(rta){
     $("btnEntrar").disabled = false;
     $("btnEntrar").textContent = "Entrar";
-    if (rta && rta.resultado === "ok" && rta.respuesta && rta.respuesta.token){
+    if (!rta) return;                          /* mensaje ya mostrado */
+    if (rta.resultado === "ok" && rta.respuesta && rta.respuesta.token){
       token = rta.respuesta.token;
       try{ localStorage.setItem("sikodark-panel-token", token); }catch(e){}
       $("inpPin").value = "";
       mostrarSesion();
       msjPin("¡Hola DJ! Sesión abierta por 12 horas.", true);
-    } else if (rta && rta.resultado && rta.resultado.indexOf("PIN incorrecto") === 0 && salUsado !== salTorre){
-      /* v6.13: la torre reinició y cambió el salt MIENTRAS hasheabas.
-         El sal que usaste ya no es el actual → pedí que reintente,
-         ahora con el sal nuevo que ya llegó por onSnapshot. */
-      msjPin("La torre reinició y cambió la clave — probá de nuevo el PIN.", false);
+    } else if (rta.resultado && rta.resultado.indexOf("no tiene PIN configurado") !== -1){
+      msjPin("La torre no tiene PIN configurado — en la PC corré <b>python torre_sikodark.py --cambiar-pin</b>.", false);
+    } else if (rta.resultado && rta.resultado.indexOf("PIN incorrecto") !== -1){
+      msjPin("La torre dice que ese PIN no es el que tiene guardado.<br>¿Lo olvidaste? En la PC corré <b>python torre_sikodark.py --pin</b> para verlo.", false);
     } else {
       msjPin("PIN incorrecto" + (rta && rta.resultado ? " — " + esc(rta.resultado) : " — ¿la torre está encendida?"), false);
     }
+  }).catch(function(e){
+    $("btnEntrar").disabled = false;
+    $("btnEntrar").textContent = "Entrar";
+    msjPin("No pude conectar con Firebase (" + esc(String((e && e.code) || e || "error")) + ") — revisá tu internet.", false);
   });
 };
 $("inpPin").addEventListener("keydown", function(e){ if (e.key === "Enter") $("btnEntrar").click(); });
