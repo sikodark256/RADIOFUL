@@ -7,7 +7,7 @@
 <title>Panel del DJ — Sikodark Radio</title>
 <style>
 /* ═══════════════════════════════════════════════════════════
-   v6.14 — REDISEÑO DEL PANEL: estudio profesional
+   v6.15 — LOGIN BLINDADO: sal mandado + reintento + autodiagnóstico
    Objetivo del DJ: «estaba muy apretado, muy amontonado».
    Reglas del nuevo layout:
    · Contenedor más ancho (780px) y ritmo de espaciado 8/12/16/24.
@@ -1070,55 +1070,105 @@ if (token){
   });
 }
 
+/* v6.15: LOGIN blindado con autodiagnóstico.
+   - Pide el sal FRESCO al servidor (.get(), no caché) y lo MANDA en el
+     comando: si la torre que contesta es otra copia (dos ventanas
+     abiertas) o la torre reinició a mitad del intento, el PIN correcto
+     entra igual.
+   - Si falla y el sal cambió en el medio → 1 reintento automático.
+   - Si falla de verdad, el mensaje dice la CAUSA REAL (PIN mal escrito /
+     dos torres peleando el sal / torre apagada / Firebase caído), y abajo
+     queda la versión de la torre y la antigüedad de los datos: una
+     captura de pantalla basta para diagnosticar sin adivinar. */
 $("btnEntrar").onclick = function(){
   var pin = $("inpPin").value.trim();
   if (!pin) return;
   if (!window.crypto || !crypto.subtle){ msjPin("Tu navegador no soporta el ingreso seguro.", false); return; }
   $("btnEntrar").disabled = true;
   $("btnEntrar").textContent = "…";
-  /* v6.14: pedir el sal FRESCO a Firestore justo antes de hashear.
-     Antes se usaba el salTorre del snapshot, que puede estar VIEJO si la
-     torre reinició (cada reinicio cambia el sal) y el snapshot del panel
-     venía atrasado (pestaña en segundo plano, bfcache…). Con el sal
-     viejo, el PIN correcto daba "PIN incorrecto" y el DJ quedaba afuera.
-     El .get() va al servidor (no a la caché local de Firestore). */
-  db.collection("estado_radioboss").doc("actual").get().then(function(doc){
-    var sal = (doc.exists && doc.data() && doc.data().sal) || salTorre || "";
-    salTorre = sal || salTorre;                 /* sincronizo el caché */
+  var intento = 0, salUsado = null;
+
+  function edadDatos(){
+    return ultimaEscritura > 0
+      ? Math.max(0, Math.round((Date.now() - ultimaEscritura) / 1000)) + "s"
+      : "sin señal";
+  }
+  function diagTorre(){
+    var v = (ultimoEstado && ultimoEstado.torre_ver)
+      ? "torre " + ultimoEstado.torre_ver.replace(/^torre-/, "")
+      : "torre sin señal";
+    return v + " · datos hace " + edadDatos();
+  }
+  function finLogin(msg, ok){
+    $("btnEntrar").disabled = false;
+    $("btnEntrar").textContent = "Entrar";
+    msjPin(msg + (ok ? "" :
+      "<br><small style=\"opacity:.75\">" + esc(diagTorre()) + "</small>"), ok);
+  }
+  function salFresco(){
+    return db.collection("estado_radioboss").doc("actual").get().then(function(doc){
+      return (doc.exists && doc.data() && doc.data().sal) || "";
+    });
+  }
+  function intentar(sal){
+    salTorre = sal;
+    salUsado = sal;
+    sha256Hex(pin + ":" + sal).then(function(hash){
+      return mandarComando({ tipo: "auth", hash: hash, sal: sal });
+    }).then(function(rta){
+      if (rta && rta.resultado === "ok" && rta.respuesta && rta.respuesta.token){
+        token = rta.respuesta.token;
+        try{ localStorage.setItem("sikodark-panel-token", token); }catch(e){}
+        $("inpPin").value = "";
+        mostrarSesion();
+        finLogin("¡Hola DJ! Sesión abierta por 12 horas (ahora aguanta reinicios de la torre).", true);
+        return;
+      }
+      if (!rta){
+        finLogin("La torre no respondió — mirá la ventana negra de la PC (¿sigue abierta?) y probá de nuevo.", false);
+        return;
+      }
+      var rr = String(rta.resultado || "");
+      if (rr.indexOf("no tiene PIN configurado") !== -1){
+        finLogin("La torre no tiene PIN configurado — en la PC corré <b>python torre_sikodark.py --cambiar-pin</b>.", false);
+      } else if (rr.indexOf("PIN incorrecto") !== -1){
+        diagnosticar("La torre dice que ese PIN no coincide (es solo números, sin espacios). ¿Lo olvidaste? En la PC corré <b>python torre_sikodark.py --pin</b> para verlo.");
+      } else {
+        diagnosticar("La torre contestó raro: " + esc(rr));
+      }
+    }).catch(function(e){
+      finLogin("No pude conectar con Firebase (" + esc(String((e && e.code) || e || "error")) + ") — revisá tu internet.", false);
+    });
+  }
+  function diagnosticar(msgPin){
+    /* ¿el sal cambió entre el intento y ahora? → la torre reinició o hay
+       DOS torres. Con sal nuevo se reintenta 1 vez sin molestar; si sigue
+       cambiando sin parar, se avisa la causa de verdad. */
+    salFresco().then(function(salAhora){
+      if (salAhora && salUsado && salAhora !== salUsado && intento < 2){
+        intento++;
+        intentar(salAhora);
+        return;
+      }
+      if (salAhora && salUsado && salAhora !== salUsado){
+        finLogin("La clave interna de la torre está cambiando SIN PARAR — hay <b>dos ventanas de la torre abiertas</b> (o se reinicia en loop). Cerrá TODAS las ventanas negras de la torre en la PC y dejá una sola.", false);
+        return;
+      }
+      finLogin(msgPin, false);
+    }).catch(function(){ finLogin(msgPin, false); });
+  }
+  intento = 1;
+  salFresco().then(function(sal){
     if (!sal){
       var viva = ultimaEscritura > 0 && Date.now() - ultimaEscritura < 45000;
-      $("btnEntrar").disabled = false;
-      $("btnEntrar").textContent = "Entrar";
-      msjPin(viva
+      finLogin(viva
         ? "La torre está viva pero todavía no publicó la clave — esperá 15 s y probá de nuevo."
         : "La torre de la PC del estudio está apagada — abrí <b>arrancar_torre.bat</b> primero.", false);
-      return null;
+      return;
     }
-    return sha256Hex(pin + ":" + sal);
-  }).then(function(hash){
-    if (!hash) return null;                    /* ya mostramos el mensaje */
-    return mandarComando({ tipo: "auth", hash: hash });
-  }).then(function(rta){
-    $("btnEntrar").disabled = false;
-    $("btnEntrar").textContent = "Entrar";
-    if (!rta) return;                          /* mensaje ya mostrado */
-    if (rta.resultado === "ok" && rta.respuesta && rta.respuesta.token){
-      token = rta.respuesta.token;
-      try{ localStorage.setItem("sikodark-panel-token", token); }catch(e){}
-      $("inpPin").value = "";
-      mostrarSesion();
-      msjPin("¡Hola DJ! Sesión abierta por 12 horas.", true);
-    } else if (rta.resultado && rta.resultado.indexOf("no tiene PIN configurado") !== -1){
-      msjPin("La torre no tiene PIN configurado — en la PC corré <b>python torre_sikodark.py --cambiar-pin</b>.", false);
-    } else if (rta.resultado && rta.resultado.indexOf("PIN incorrecto") !== -1){
-      msjPin("La torre dice que ese PIN no es el que tiene guardado.<br>¿Lo olvidaste? En la PC corré <b>python torre_sikodark.py --pin</b> para verlo.", false);
-    } else {
-      msjPin("PIN incorrecto" + (rta && rta.resultado ? " — " + esc(rta.resultado) : " — ¿la torre está encendida?"), false);
-    }
+    intentar(sal);
   }).catch(function(e){
-    $("btnEntrar").disabled = false;
-    $("btnEntrar").textContent = "Entrar";
-    msjPin("No pude conectar con Firebase (" + esc(String((e && e.code) || e || "error")) + ") — revisá tu internet.", false);
+    finLogin("No pude conectar con Firebase (" + esc(String((e && e.code) || e || "error")) + ") — revisá tu internet.", false);
   });
 };
 $("inpPin").addEventListener("keydown", function(e){ if (e.key === "Enter") $("btnEntrar").click(); });
@@ -1984,7 +2034,7 @@ $("btnAvisoGuardar").onclick = function(){ guardarAviso(false, false); };
 $("btnAvisoPublicar").onclick = function(){ guardarAviso(true, false); };
 $("btnAvisoOcultar").onclick = function(){ guardarAviso(false, true); };
 
-console.log("[Panel] listo — v6.14 (rediseño: estudio amplio + lista completa + COLA + carátulas)");
+console.log("[Panel] listo — v6.15 (login blindado con sal mandado + reintento + autodiagnóstico)");
 })();
 </script>
 </body>
