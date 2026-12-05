@@ -7,6 +7,8 @@
 <title>Panel del DJ — Sikodark Radio</title>
 <style>
 /* ═══════════════════════════════════════════════════════════
+   v6.18 — OYENTES REGISTRADOS: lista + borrado A PEDIDO (cero
+   listeners de Firestore: se lee solo al abrir la lista).
    v6.15 — LOGIN BLINDADO: sal mandado + reintento + autodiagnóstico
    Objetivo del DJ: «estaba muy apretado, muy amontonado».
    Reglas del nuevo layout:
@@ -302,6 +304,22 @@ button.btn.voz.grabando{background:rgba(255,90,90,.16);border-color:var(--err);c
 footer{text-align:center;color:#565c68;font:700 10.5px var(--mono);letter-spacing:.06em;padding-top:14px}
 button:focus-visible{outline:2px solid rgba(245,157,61,.65);outline-offset:2px}
 
+/* ── v6.18: oyentes registrados — filas con borrado ── */
+.oy-lista{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+.oy-fila{display:flex;align-items:center;gap:11px;background:var(--in);border:1px solid var(--border-2);
+  border-radius:14px;padding:11px 12px}
+.oy-fila .oy-punto{width:9px;height:9px;border-radius:50%;flex:0 0 9px;background:#3a3f4b}
+.oy-fila .oy-punto.on{background:var(--ok);box-shadow:0 0 8px rgba(125,240,154,.55)}
+.oy-fila .oy-txt{flex:1;min-width:0}
+.oy-fila .oy-nom{font:800 13.5px/1.3 var(--sans);word-break:break-word}
+.oy-fila .oy-sub{font:700 11.5px/1.4 var(--sans);color:var(--muted);margin-top:2px}
+.oy-fila .oy-x{width:36px;height:36px;flex:0 0 36px;border-radius:12px;border:1px solid rgba(255,90,90,.4);
+  background:rgba(255,90,90,.07);color:var(--err);font:800 15px var(--sans);cursor:pointer;transition:background .15s}
+.oy-fila .oy-x:hover{background:rgba(255,90,90,.18)}
+.oy-fila .oy-x:disabled{opacity:.4;cursor:default}
+.oy-vacio{border:1px dashed var(--border);border-radius:16px;padding:22px 14px;text-align:center;
+  color:var(--muted);font:700 12.5px var(--sans)}
+
 /* ── móvil: mismo aire, tamaños ajustados ── */
 @media (max-width:520px){
   body{padding:20px 14px 52px}
@@ -491,6 +509,27 @@ button:focus-visible{outline:2px solid rgba(245,157,61,.65);outline-offset:2px}
     <div id="msjHerr" class="msj"></div>
   </section>
 
+  <!-- v6.18: OYENTES REGISTRADOS — limpieza a pedido. Cero listeners:
+       la lista se lee SOLO al tocar «Ver la lista». Las secciones «más
+       gustados» y «recientes» de la pantalla vieja de oyentes NO
+       existen acá: este panel nunca las consulta (ahorro de cuota). -->
+  <section class="card oculto" id="cardOyentes">
+    <h2>Oyentes registrados</h2>
+    <p class="subt">La gente que abrió la radio — borrá los pasados para que la lista no se llene</p>
+    <div class="acciones">
+      <button class="btn" id="oyVer" style="flex:1 1 180px">Ver la lista</button>
+      <button class="btn neutro" id="oyMegustas" style="flex:1 1 180px">Limpiar «me gusta» viejos</button>
+    </div>
+    <div id="oyCant" class="etiq"></div>
+    <div id="oyLista" class="oy-lista"></div>
+    <div class="acciones mitades oculto" id="oyAcciones">
+      <button class="btn neutro" id="oyBorrarOff">Borrar desconectados</button>
+      <button class="btn rojo" id="oyBorrarTodos">Borrar todos</button>
+    </div>
+    <div id="msjOyentes" class="msj"></div>
+    <div class="nota">La lista se lee solo cuando la abrís — nada queda consultando Firestore en el fondo. Los oyentes conectados ahora se marcan en verde.</div>
+  </section>
+
 </div>
 
 <!-- ==================== CARTEL DE AVISOS ==================== -->
@@ -562,9 +601,28 @@ firebase.initializeApp({
   appId: "1:941041207378:web:994e34372109d30acf778b"
 });
 var db = firebase.firestore();
-firebase.auth().signInAnonymously().catch(function(e){
+/* v6.18: PRESENCIA — el panel le avisa a la torre que está abierto.
+   La torre (v6.18) lee presencia/panel cada 30s: panel abierto → publica
+   TODO en vivo; panel cerrado → se DORME y casi no gasta la cuota diaria
+   de Firebase. El panel escribe 1 doc cada 60s — nada, frente al ahorro. */
+var docPresencia = db.collection("presencia").doc("panel");
+function marcarPresencia(viva){
+  try{
+    docPresencia.set({ online: !!viva, ts: Date.now(), fuente: "panel-dj" },
+                     { merge: true });
+  }catch(e){ /* nada: si falla, la torre vuelve a dormirse sola */ }
+}
+firebase.auth().signInAnonymously().then(function(){
+  marcarPresencia(true);          /* al abrir la página: despertá la torre */
+}).catch(function(e){
   console.log("[Panel] anon falló:", e && e.code);
 });
+setInterval(function(){ marcarPresencia(true); }, 60000);   /* renovar */
+document.addEventListener("visibilitychange", function(){
+  if (!document.hidden) marcarPresencia(true);   /* volviste a la pestaña */
+});
+window.addEventListener("pagehide", function(){ marcarPresencia(false); });
+window.addEventListener("beforeunload", function(){ marcarPresencia(false); });
 
 function $(id){ return document.getElementById(id); }
 function esc(s){
@@ -702,7 +760,16 @@ db.collection("estado_radioboss").doc("actual").onSnapshot(function(snap){
 }, function(err){
   console.log("[Panel] sin estado:", err && err.code);
   ultimaEscritura = 0;
-  actualizarEstadoTorre();
+  if (err && esErrorCuota(err)){
+    /* v6.17: cuota agotada — cartel claro en vez de "torre apagada" */
+    $("boxApagada").classList.remove("oculto");
+    $("guiaTorre").classList.add("oculto");
+    $("btnLlamarTorre").classList.add("oculto");
+    $("txtApagada").innerHTML = txtCuota();
+    msjHerr("× Cuota de Firebase agotada — se recarga sola ~3:00 AM (Lima). NO reinicies nada.", false);
+  } else {
+    actualizarEstadoTorre();
+  }
 });
 
 /* v6.3: re-chequeo cada 20s — si la torre deja de escribir, en menos de
@@ -1035,6 +1102,20 @@ function pintarBorradores(){
 }
 
 function msjPin(txt, ok){ pintarMsj($("msjPin"), txt, ok); }
+
+/* v6.17: reconocer el error 429 "cuota diaria agotada" de Firebase. Antes
+   caía en "revisá tu internet" y el DJ reiniciaba la torre al pedo — la
+   cuota se recarga sola ~3 AM hora Lima y el panel vuelve funcionando. */
+function esErrorCuota(e){
+  var s = String((e && e.code) || e || "");
+  var m = String((e && e.message) || "");
+  return s.indexOf("resource-exhausted") !== -1 || m.indexOf("quota") !== -1;
+}
+function txtCuota(){
+  return "<b>Firebase se quedó sin la cuota GRATIS de hoy</b> — se recarga sola a las ~3:00 AM hora Lima. " +
+    "La torre y RadioBOSS pueden estar bien: <b>NO reinicies nada</b>. Cuando se recargue la cuota, el panel vuelve solo. " +
+    "(Con la torre v6.18 instalada en la PC del estudio, esto ya no vuelve a pasar.)";
+}
 function msjHerr(txt, ok){ pintarMsj($("msjHerr"), txt, ok); }
 function pintarMsj(el, txt, ok){
   el.className = "msj " + (ok ? "ok" : "err");
@@ -1045,12 +1126,14 @@ function mostrarSesion(){
   $("pinRow").classList.add("oculto");
   $("filaSesion").classList.remove("oculto");
   $("cardHerr").classList.remove("oculto");
+  $("cardOyentes").classList.remove("oculto");
   pintarBorradores();
 }
 function mostrarPin(){
   $("pinRow").classList.remove("oculto");
   $("filaSesion").classList.add("oculto");
   $("cardHerr").classList.add("oculto");
+  $("cardOyentes").classList.add("oculto");
   pintarBorradores();
 }
 pintarBorradores();
@@ -1059,14 +1142,16 @@ if (token) mostrarSesion();
 /* v6.14: si hay token guardado, verificarlo al toque con un ping.
    Cada vez que la torre reinicia, las sesiones se borran (viven en la
    memoria de la torre) — antes el panel mostraba «DJ conectado» con un
-   token muerto y el primer comando lo tiraba al login a mitad de uso. */
+   token muerto y el primer comando lo tiraba al login a mitad de uso.
+   v6.18: espera 45s y no 20s — la torre puede estar DORMIDA (se despierta
+   sola leyendo la presencia que este panel acaba de marcar, ~30s). */
 if (token){
-  mandarComando({ tipo: "ping", token: token }, 20000).then(function(r){
+  mandarComando({ tipo: "ping", token: token }, 45000).then(function(r){
     if (r && r.resultado === "ok") return;          /* sesión viva */
     token = null;
     try{ localStorage.removeItem("sikodark-panel-token"); }catch(e){}
     mostrarPin();
-    msjPin("La torre reinició y la sesión venció — volvé a poner el PIN.", false);
+    msjPin("La torre no contestó el ping (¿está abierta en la PC? ¿ya instalaste la v6.18?) — volvé a poner el PIN.", false);
   });
 }
 
@@ -1105,6 +1190,11 @@ $("btnEntrar").onclick = function(){
     msjPin(msg + (ok ? "" :
       "<br><small style=\"opacity:.75\">" + esc(diagTorre()) + "</small>"), ok);
   }
+  /* v6.17: si el error es cuota, la explicación es OTRA — no internet */
+  function finLoginErr(e){
+    if (esErrorCuota(e)){ msjPin(txtCuota(), false); return; }
+    finLogin("No pude conectar con Firebase (" + esc(String((e && e.code) || e || "error")) + ") — revisá tu internet.", false);
+  }
   function salFresco(){
     return db.collection("estado_radioboss").doc("actual").get().then(function(doc){
       return (doc.exists && doc.data() && doc.data().sal) || "";
@@ -1137,7 +1227,7 @@ $("btnEntrar").onclick = function(){
         diagnosticar("La torre contestó raro: " + esc(rr));
       }
     }).catch(function(e){
-      finLogin("No pude conectar con Firebase (" + esc(String((e && e.code) || e || "error")) + ") — revisá tu internet.", false);
+      finLoginErr(e);
     });
   }
   function diagnosticar(msgPin){
@@ -1168,7 +1258,7 @@ $("btnEntrar").onclick = function(){
     }
     intentar(sal);
   }).catch(function(e){
-    finLogin("No pude conectar con Firebase (" + esc(String((e && e.code) || e || "error")) + ") — revisá tu internet.", false);
+    finLoginErr(e);
   });
 };
 $("inpPin").addEventListener("keydown", function(e){ if (e.key === "Enter") $("btnEntrar").click(); });
@@ -1942,6 +2032,155 @@ document.addEventListener("click", function(e){
   if (!$("sugs").contains(e.target) && e.target !== $("inpBusca")) $("sugs").classList.remove("show");
 });
 
+/* ==================== v6.18: oyentes registrados ====================
+   Limpieza a PEDIDO: cero listeners — la lista se lee SOLO cuando el
+   DJ la abre (N lecturas por apertura y ya). Las secciones «más
+   gustados» y «recientes» de la pantalla vieja de oyentes ya no
+   existen en este panel: no se consultan nunca. Queda esta
+   herramienta para tirar los oyentes pasados y los «me gusta»
+   viejos de una vez — borrando directo en Firestore (las reglas
+   v6 lo permiten con la sesión anónima del panel). */
+var oyentesDocs = [];
+
+function msjOy(txt, ok){ pintarMsj($("msjOyentes"), txt, ok); }
+
+function aMillis(t){ return (t && typeof t.toMillis === "function") ? t.toMillis() : 0; }
+
+function haceCuanto(ms){
+  if (!ms || ms <= 0) return "sin fecha";
+  var d = Date.now() - ms;
+  if (d < 60e3) return "hace un rato";
+  if (d < 36e5) return "hace " + Math.round(d / 60e3) + " min";
+  if (d < 864e5) return "hace " + Math.round(d / 36e5) + " h";
+  return "hace " + Math.round(d / 864e5) + " días";
+}
+
+function cargarOyentes(){
+  $("oyVer").disabled = true;
+  $("oyVer").textContent = "…";
+  db.collection("usuarios").get().then(function(snap){
+    $("oyVer").disabled = false;
+    $("oyVer").textContent = "Actualizar";
+    var docs = [];
+    snap.forEach(function(d){ docs.push({ id: d.id, f: d.data() || {} }); });
+    docs.sort(function(a, b){
+      var oa = a.f.online === true ? 1 : 0, ob = b.f.online === true ? 1 : 0;
+      if (oa !== ob) return ob - oa;
+      return aMillis(b.f.ultimaConexion) - aMillis(a.f.ultimaConexion);
+    });
+    oyentesDocs = docs;
+    var on = 0;
+    docs.forEach(function(x){ if (x.f.online === true) on++; });
+    $("oyCant").textContent = docs.length
+      ? docs.length + " oyentes · " + on + " conectados ahora"
+      : "";
+    $("oyAcciones").classList.toggle("oculto", !docs.length);
+    if (!docs.length){
+      $("oyLista").innerHTML = '<div class="oy-vacio">No hay ningún oyente registrado — la lista está limpia.</div>';
+      return;
+    }
+    var html = "";
+    docs.forEach(function(x){
+      var f = x.f;
+      html += '<div class="oy-fila" data-id="' + esc(x.id) + '">' +
+        '<span class="oy-punto' + (f.online === true ? " on" : "") + '"></span>' +
+        '<div class="oy-txt">' +
+          '<div class="oy-nom">' + esc(f.nombre || "Anónimo") + '</div>' +
+          '<div class="oy-sub">' + esc(f.dispositivo || "—") + " · " +
+            (f.online === true ? "conectado ahora" : haceCuanto(aMillis(f.ultimaConexion))) + '</div>' +
+        '</div>' +
+        '<button class="oy-x" title="Borrar este oyente">✕</button>' +
+      '</div>';
+    });
+    $("oyLista").innerHTML = html;
+  }).catch(function(e){
+    $("oyVer").disabled = false;
+    $("oyVer").textContent = "Ver la lista";
+    if (esErrorCuota(e)){ msjOy(txtCuota(), false); return; }
+    msjOy("No pude leer los oyentes: " + esc(String((e && e.code) || e)), false);
+  });
+}
+
+function borrarDocs(col, lista, alFinal){
+  var i = 0, errores = 0;
+  function siguiente(){
+    if (i >= lista.length){ alFinal(errores, false); return; }
+    var x = lista[i++];
+    db.collection(col).doc(x.id).delete().then(siguiente).catch(function(e){
+      if (esErrorCuota(e)){ msjOy(txtCuota(), false); alFinal(0, true); return; }
+      errores++;
+      siguiente();
+    });
+  }
+  siguiente();
+}
+
+$("oyVer").onclick = cargarOyentes;
+
+$("oyLista").addEventListener("click", function(e){
+  var b = e.target && e.target.closest ? e.target.closest(".oy-x") : null;
+  if (!b) return;
+  var fila = b.parentNode;
+  var id = fila.getAttribute("data-id");
+  var nom = (fila.querySelector(".oy-nom") || {}).textContent || "oyente";
+  if (!confirm('¿Borrar a "' + nom + '" de los oyentes registrados?')) return;
+  b.disabled = true;
+  db.collection("usuarios").doc(id).delete().then(function(){
+    msjOy("Borrado: " + esc(nom), true);
+    cargarOyentes();
+  }).catch(function(e){
+    b.disabled = false;
+    if (esErrorCuota(e)){ msjOy(txtCuota(), false); return; }
+    msjOy("No pude borrar: " + esc(String((e && e.code) || e)), false);
+  });
+});
+
+$("oyBorrarOff").onclick = function(){
+  var off = oyentesDocs.filter(function(x){ return x.f.online !== true; });
+  if (!off.length){ msjOy("No hay oyentes desconectados — todo limpio.", true); return; }
+  if (!confirm("¿Borrar los " + off.length + " oyentes DESCONECTADOS?\n(Los que están escuchando ahora quedan.)")) return;
+  borrarDocs("usuarios", off, function(err, cuota){
+    if (cuota) return;
+    msjOy(err ? "No pude borrar todos — probá de nuevo." : "Listo — " + off.length + " desconectados borrados.", !err);
+    cargarOyentes();
+  });
+};
+
+$("oyBorrarTodos").onclick = function(){
+  if (!oyentesDocs.length){ msjOy("La lista ya está vacía.", true); return; }
+  if (!confirm("¿Borrar TODOS los " + oyentesDocs.length + " oyentes registrados?")) return;
+  borrarDocs("usuarios", oyentesDocs.slice(), function(err, cuota){
+    if (cuota) return;
+    msjOy(err ? "No pude borrar todos — probá de nuevo." : "Listo — lista de oyentes vacía.", !err);
+    cargarOyentes();
+  });
+};
+
+/* los «me gusta» de la pantalla vieja de oyentes ya no se usan:
+   limpieza total de una sola vez */
+$("oyMegustas").onclick = function(){
+  var b = $("oyMegustas");
+  b.disabled = true;
+  b.textContent = "…";
+  db.collection("megustas").get().then(function(snap){
+    b.disabled = false;
+    b.textContent = "Limpiar «me gusta» viejos";
+    var lista = [];
+    snap.forEach(function(d){ lista.push({ id: d.id }); });
+    if (!lista.length){ msjOy("No hay «me gusta» guardados — ya estaba limpio.", true); return; }
+    if (!confirm("Hay " + lista.length + " «me gusta» guardados (de la pantalla vieja de oyentes).\n¿Los borro todos de una?")) return;
+    borrarDocs("megustas", lista, function(err, cuota){
+      if (cuota) return;
+      msjOy(err ? "No pude borrarlos todos — probá de nuevo." : "Listo — " + lista.length + " «me gusta» borrados.", !err);
+    });
+  }).catch(function(e){
+    b.disabled = false;
+    b.textContent = "Limpiar «me gusta» viejos";
+    if (esErrorCuota(e)){ msjOy(txtCuota(), false); return; }
+    msjOy("No pude leer los «me gusta»: " + esc(String((e && e.code) || e)), false);
+  });
+};
+
 /* ==================== cartel de avisos ==================== */
 var avisoDoc = null;   /* última copia de config/avisos */
 
@@ -2034,7 +2273,7 @@ $("btnAvisoGuardar").onclick = function(){ guardarAviso(false, false); };
 $("btnAvisoPublicar").onclick = function(){ guardarAviso(true, false); };
 $("btnAvisoOcultar").onclick = function(){ guardarAviso(false, true); };
 
-console.log("[Panel] listo — v6.15 (login blindado con sal mandado + reintento + autodiagnóstico)");
+console.log("[Panel] listo — v6.18 (oyentes registrados: listar y borrar a pedido, sin listeners)");
 })();
 </script>
 </body>
