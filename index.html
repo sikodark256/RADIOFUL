@@ -11,13 +11,17 @@
 <title>sikodark radio</title>
 
 <!-- ⭐ Fuente restaurada: Montserrat BOLD + JetBrains Mono -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://api.zeno.fm">
+<link rel="preconnect" href="https://itunes.apple.com">
+<link rel="preconnect" href="https://is1-ssl.mzstatic.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-
-<!-- ===== 📊 Librerías de Firebase ===== -->
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js"></script>
+<!-- ⭐ v44 LIGERO: los 4 SDK de Firebase (~536 KB JS) se movieron al FINAL
+     del body, justo antes de usarse. Antes bloqueaban el primer render:
+     el navegador descargaba y ejecutaba TODO Firebase antes de pintar un
+     solo pixel. Ahora la web se ve primero y Firebase carga por detrás,
+     mientras el oyente ya está mirando el player. -->
 
 <style>
 :root{color-scheme:dark;--bg:#000;--card:#24242b;--secondary:#1a1a20;--text:#f5f5f7;--muted:#96969f;--primary:#f59d3d;--border:rgba(255,255,255,.1);--success:#34c759;--error:#ff3b30;--warning:#ffcc00;--info:#0a84ff;--mono:'JetBrains Mono',monospace;--sans:'Montserrat',Arial,Helvetica,sans-serif}
@@ -519,11 +523,16 @@ const AUDIODB_URL = "https://www.theaudiodb.com/api/v1/json/123/search.php?s=";
 const WIKIPEDIA_SEARCH_URL = "https://es.wikipedia.org/w/api.php";
 const WIKIPEDIA_SUMMARY_URL = "https://es.wikipedia.org/api/rest_v1/page/summary/";
 
-const PROXIES = [
-  (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-  (url) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
-  (url) => `https://api.codetabs.com/v1/proxy/?quest=${encodeURIComponent(url)}`
-];
+/* ⭐ v44 LIGERO:adiós a los proxies públicos. Medido hoy (07/12):
+     - allorigins.win  → muerto (timeout 15 s)
+     - corsproxy.io    → exige API key (403)
+     - codetabs        → 523 / caído
+     Cada llamada fallida se quedaba hasta 15 s probando los tres, y
+     como el polling corre cada 3 s, había SIEMPRE requests muertos en
+     vuelo: eso era lo que pesaba. Además TODAS las APIs que usamos
+     responden access-control-allow-origin:* (iTunes, TheAudioDB,
+     Wikipedia, MusicBrainz, Zeno) → fetch DIRECTO, más rápido y sin
+     intermediarios que se pueden caer. */
 
 let imagenArtistaGlobal = null;
 
@@ -988,6 +997,8 @@ function agregarAlHistorial(track) {
    de cada tema guardado (iTunes, de a uno) y se corrige en el
    localStorage. Después, en cada carga solo se reintentan las
    primeras 3 que hayan quedado sin carátula.
+   ⭐ v44: antes de buscar, mira la CACHÉ de carátulas — si ya la
+   tiene, se completa al instante sin llamar a nadie.
    ========================================================= */
 const HIST_REPAIR_KEY = "sikodark-hist-reparado";
 let _reparando = false;
@@ -1009,10 +1020,13 @@ async function repararHistorial(){
       const x = history[lista[n]];
       if (!x || !x.title) continue;
       try{
+        let url = coverDeCache(x);             /* ⭐ v44: caché primero */
         let r = null;
-        try { r = await cover_iTunes_cancion(x); } catch(e){}
-        if (!r || !r.url){ try { r = await cover_iTunes_soloTitulo(x); } catch(e){} }
-        const url = r && r.url;
+        if (!url){
+          try { r = await cover_iTunes_cancion(x); } catch(e){}
+          if (!r || !r.url){ try { r = await cover_iTunes_soloTitulo(x); } catch(e){} }
+          url = r && r.url;
+        }
         if (url){
           /* verificar que la entrada siga siendo la misma (el historial puede
              haber cambiado mientras buscaba) */
@@ -1048,33 +1062,23 @@ function renderHistory(){
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;"}[c]))}
 
 async function fetchConProxy(url, opciones = {}) {
-  /* ⭐ Cache-busting: si la URL no tiene _, le agrego ?_t=timestamp
-     para evitar que el navegador devuelva una respuesta cacheada con tema viejo */
-  const sep = url.indexOf("?") >= 0 ? "&" : "?";
-  const finalUrl = /[_&?]t=/.test(url) ? url : url + sep + "_t=" + Date.now();
-
-  /* ⭐ AbortController con timeout de 5s — si el servidor no responde, cancelo */
+  /* ⭐ v44 LIGERO: fetch DIRECTO con timeout de 6 s. Sin proxies y sin el
+     viejo _t=Date.now() (cache:"no-store" ya evita cachear, y el _t
+     impedía que el navegador reutilice la MISMA búsqueda de carátula,
+     re-descargando todo en cada repaint del historial).
+     Si la API responde 401/403/404, tiro el error AL TOQUE: no tiene
+     sentido reintentar por un proxy una API que dijo "no". */
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5000);
-  const fetchOpts = Object.assign({}, opciones, { signal: controller.signal, cache: "no-store" });
-
+  const timeoutId = setTimeout(() => controller.abort(), 6000);
   try {
-    const r = await fetch(finalUrl, fetchOpts);
+    const r = await fetch(url, Object.assign({}, opciones, { signal: controller.signal, cache: "no-store" }));
     clearTimeout(timeoutId);
     if (r.ok) return r;
-  } catch(e) { clearTimeout(timeoutId); }
-  for (let i = 0; i < PROXIES.length; i++) {
-    try {
-      const controller2 = new AbortController();
-      const timeout2 = setTimeout(() => controller2.abort(), 5000);
-      const opts2 = Object.assign({}, opciones, { signal: controller2.signal, cache: "no-store" });
-      const urlProxy = PROXIES[i](finalUrl);
-      const r = await fetch(urlProxy, opts2);
-      clearTimeout(timeout2);
-      if (r.ok) return r;
-    } catch(e) { continue; }
+    throw new Error("HTTP " + r.status);
+  } catch(e) {
+    clearTimeout(timeoutId);
+    throw e;
   }
-  throw new Error("Todos los proxies fallaron");
 }
 
 const SALUD_FUENTES = {};
@@ -1403,6 +1407,34 @@ async function cover_Spotify_artista(t) {
 let coverToken = 0;
 let ultimoCoverKey = "";
 
+/* ⭐ v44 LIGERO: caché de carátulas en localStorage. Si ya busqué
+   "Queen||Bohemian Rhapsody" esta semana, no vuelvo a llamar a iTunes:
+   la respuesta sale al instante (el historial repinta en 0 ms). */
+const LS_COVERS = "sikodark-covers";
+let COVER_CACHE = {};
+try { COVER_CACHE = JSON.parse(localStorage.getItem(LS_COVERS) || "{}") || {}; } catch(e) { COVER_CACHE = {}; }
+const COVER_TTL = 7 * 24 * 60 * 60 * 1000;   /* 7 días */
+function claveCover(t){ return ((t.artist||"").toLowerCase().trim() + "||" + String(t.title||"").toLowerCase().trim()); }
+function coverDeCache(t){
+  try{
+    const e = COVER_CACHE[claveCover(t)];
+    if (e && e.u && (Date.now() - (e.t||0)) < COVER_TTL) return e.u;
+    if (e) { delete COVER_CACHE[claveCover(t)]; }   /* vencida */
+  }catch(e){}
+  return null;
+}
+function guardarCoverCache(t, url){
+  try{
+    COVER_CACHE[claveCover(t)] = { u: url, t: Date.now() };
+    const claves = Object.keys(COVER_CACHE);
+    if (claves.length > 80){                  /* tope 80: tirar las más viejas */
+      claves.sort((a,b) => (COVER_CACHE[a].t||0) - (COVER_CACHE[b].t||0));
+      claves.slice(0, claves.length - 80).forEach(k => delete COVER_CACHE[k]);
+    }
+    localStorage.setItem(LS_COVERS, JSON.stringify(COVER_CACHE));
+  }catch(e){}
+}
+
 async function fetchCover(t) {
   if (!t.title || t.title === "En vivo") return;
   const miToken = ++coverToken;   /* ⭐ v32.1: si llega otro tema, esta búsqueda se aborta sola */
@@ -1417,17 +1449,33 @@ async function fetchCover(t) {
      7. TheAudioDB artista (fanart HD, gratis)
      8. Spotify artista (si configurado)
      9. Foto artista cache */
+  /* ⭐ v44 LIGERO — cadena corta, solo fuentes que responden hoy:
+     - Fuera Cover Art Archive: MusicBrainz tardaba varios segundos + un
+       HEAD por disco → era la estrategia que más colgaba la carátula.
+     - Fuera Last.fm: la API contesta 403 (key vencida/bloqueada).
+     - Deezer: sin CORS desde el navegador (403) → inútil sin proxy.
+     - iTunes primero: medido 200 + CORS en ~400 ms, directo y sin límites. */
   const estrategias = [
     { fn: cover_iTunes_cancion,      nombre: "iTunes (track)" },
-    { fn: cover_Spotify_track,       nombre: "Spotify (track)" },
-    { fn: cover_CoverArtArchive,     nombre: "Cover Art Archive" },
-    { fn: cover_LastFM,              nombre: "Last.fm" },
     { fn: cover_iTunes_soloTitulo,   nombre: "iTunes (solo título)" },
+    { fn: cover_Spotify_track,       nombre: "Spotify (track)" },
     { fn: cover_Wikipedia_imagen,    nombre: "Wikipedia (imagen)" },
     { fn: cover_AudioDB_artista,     nombre: "TheAudioDB (artista)" },
     { fn: cover_Spotify_artista,     nombre: "Spotify (artista)" },
     { fn: cover_imagenArtista,       nombre: "Foto artista (cache)" }
   ];
+  /* caché local primero: si ya la busqué esta semana, al toque */
+  try {
+    const enCache = coverDeCache(t);
+    if (enCache && miToken === coverToken){
+      console.log("[Cover] 💨 Caché local:", enCache.substring(0, 80));
+      cover = enCache; coverEl.src = cover;
+      actualizarMediaSession(t, cover);
+      aplicarTemaCaratula(cover).catch(function(){});
+      if (typeof cambiarFondo === "function") cambiarFondo(cover);
+      return;
+    }
+  } catch(e) {}
   for (const e of estrategias) {
     try {
       console.log("[Cover] 🔍 Probando " + e.nombre + "...");
@@ -1436,6 +1484,7 @@ async function fetchCover(t) {
       if (r && r.url) {
         console.log("%c[Cover] ✅ " + e.nombre + " encontró carátula", "color:#34c759", r.url.substring(0, 100));
         cover = r.url;
+        guardarCoverCache(t, cover);   /* ⭐ v44: la guardo para la próxima */
         coverEl.src = cover;
         actualizarMediaSession(t, cover);
         aplicarTemaCaratula(cover).catch(function(){});   /* 🎨 pinta la card — si falla, no afecta nada */
@@ -1633,11 +1682,39 @@ async function iniciarPolling() {
   /* ⭐ Stale detector cada 3s — si no hay update en 15s, forzar consulta.
      (antes era 25s, muy lento si la canción cambia) */
   if (window._staleDetector) clearInterval(window._staleDetector);
+  let _ultimoIntentoFB = 0;
   window._staleDetector = setInterval(function(){
     if (Date.now() - ultimaActualizacionMs > 15000){
       console.log("[Metadata] ⚠️ Stale (>15s sin update) — forzando refresco");
       sseActivo = false;
       consultar();
+      /* ⭐ v44: si hace +25 s que no llega NADA, reintentar SSE (Zeno lo
+         cierra a veces) y, mientras tanto, leer el estado que la TORRE
+         publica en Firestore (estado_radioboss/actual: al_aire con
+         artista y título). Eso repone la metadata — y con ella la
+         carátula — aunque Zeno no dé señal. Solo 1 lectura cada 15 s
+         y SOLO mientras el SSE esté muerto → cuota mínima. */
+      if (Date.now() - ultimaActualizacionMs > 25000 && !sseActivo){
+        intentarSSE().catch(function(){});
+        if (Date.now() - _ultimoIntentoFB > 15000){
+          _ultimoIntentoFB = Date.now();
+          try {
+            if (typeof dbFB !== "undefined" && dbFB){
+              dbFB.collection("estado_radioboss").doc("actual").get().then(function(snap){
+                if (!snap.exists) return;
+                const d = snap.data() || {};
+                const vivo = (d.torre_viva && (Date.now() - d.torre_viva) < 120000);
+                const aire = d.al_aire || {};
+                if (vivo && aire.titulo){
+                  const t = ((aire.artista || "") + " - " + aire.titulo).trim();
+                  console.log("[Metadata] 🛟 Rescate por Firestore (SSE muerto):", t);
+                  procesarMetadataRaw(t);
+                }
+              }).catch(function(){});
+            }
+          } catch(e) {}
+        }
+      }
     }
   }, 3000);
 }
@@ -1989,10 +2066,16 @@ ultimoTitulo = "";
 /* ⭐ Safety net: si después de 8s no llegó metadata, no pasa nada
    (simplemente no hay info, el player sigue funcionando) */
 
-console.log("🧠 Sikodark Radio v43 — carátula se resincroniza al reabrir el player (bfcache + visibilitychange)");
+console.log("🧠 Sikodark Radio v44 LIGERO — sin proxies muertos, carátulas con caché, SDK al final, rescate por Firestore");
 </script>
 
 <!-- ===== 📊 SEGUIMIENTO + 🔔 PUSH — Firebase ===== -->
+<!-- ⭐ v44 LIGERO: los SDK viven ACÁ (final del body) y no en el <head>:
+     la web pinta primero, Firebase baja por detrás. -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-compat.js"></script>
 <script>
 const firebaseConfig = {
   apiKey: "AIzaSyC9Q9N1TTqWRUpeh2lo7tGuG8lwTrvbHrA",
@@ -2013,37 +2096,22 @@ firebase.auth().signInAnonymously()
   .then(cred => {
     usuarioUID = cred.user.uid;
     log("ok", "📊 Oyente identificado: " + usuarioUID.slice(0, 8));
-    return dbFB.collection("visitas").add({
-      uid: usuarioUID,
-      fecha: new Date().toISOString(),
-      dispositivo: /Mobile|Android|iPhone/i.test(navigator.userAgent) ? "celular" : "PC"
-    });
+    // v-ligero: la visita YA NO se registra en Firestore — cada apertura de
+    // la web llenaba la colección 'visitas' y quemaba cuota al pedo (los
+    // contadores de 'oyentes' del panel viejo ya no se usan).
+    return null;
   })
   .catch(e => log("err", "📊 Firebase: " + e.message));
 
 function registrarEscucha(track) {
-  if (!usuarioUID || !track) return;
-  dbFB.collection("escuchas").add({
-    uid: usuarioUID,
-    artista: track.artist || "Desconocido",
-    tema: track.title,
-    fecha: new Date().toISOString()
-  }).catch(e => log("warn", "📊 Registro escucha: " + e.message));
+  // v-ligero: YA NO se registra cada tema en Firestore. Antes eran DOS
+  // escrituras por tema por oyente (inicio + fin) — la colección 'escuchas'
+  // llenaba la cuota gratis de Firestore en horas. La canción al aire sigue
+  // saliendo en vivo igual (la publica la torre en estado_radioboss).
 }
 
 function registrarFinEscucha() {
-  if (!usuarioUID || !inicioEscucha || !temaActual) return;
-  const segundos = Math.round((Date.now() - inicioEscucha) / 1000);
-  dbFB.collection("escuchas").add({
-    uid: usuarioUID,
-    tipo: "fin",
-    artista: temaActual.artist || "Desconocido",
-    tema: temaActual.title,
-    segundosEscuchados: segundos,
-    fecha: new Date().toISOString()
-  }).catch(() => {});
-  inicioEscucha = null;
-  temaActual = null;
+  // v-ligero: ídem — sin escrituras por fin de escucha.
 }
 
 window.addEventListener("beforeunload", registrarFinEscucha);
@@ -2382,9 +2450,11 @@ iniciarPush();
   }
 
   function iniciarHeartbeat(){
+    // v-ligero: SIN heartbeat cada 30 s — con 10 oyentes conectados eran
+    // ~28.800 escrituras POR DÍA solo para decir "sigo online". Ahora el
+    // 'online' y la última conexión se marcan UNA vez al entrar
+    // (marcarOnline) y otra al salir (marcarOffline).
     detenerHeartbeat();
-    latido();
-    heartbeatTimer = setInterval(latido, 30000);
   }
 
   function detenerHeartbeat(){
@@ -2578,13 +2648,11 @@ if (btnLike) btnLike.addEventListener("click", function(){
   actualizarEstadoLike();
 
   const idLike = (usuarioUID + "_" + clave).replace(/[\/#.\[\]]/g, "_");
-  dbFB.collection("megustas").doc(idLike).set({
-    uid: usuarioUID,
-    artista: track.artist || "Desconocido",
-    tema: track.title,
-    fecha: new Date().toISOString()
-  }).then(function(){ log("ok", "❤️ Me gusta guardado: " + track.title); })
-    .catch(function(e){ log("err", "❤️ Me gusta error: " + e.message); });
+  // v-ligero: el "me gusta" se guarda SOLO en este dispositivo
+  // (localStorage) — antes se escribía en la colección 'megustas' y llenaba
+  // la cuota de Firestore para alimentar el panel viejo de estadísticas,
+  // que ya no se usa. El corazón sigue funcionando igual para el oyente.
+  log("ok", "❤️ Me gusta guardado (en este dispositivo): " + track.title);
 
   toast("♥ Agregado a tus preferidos");
   btnLike.classList.add("pop");
