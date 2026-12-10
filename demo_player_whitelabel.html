@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Demo de player white-label para radios online: tu marca, tu estilo, tu stream.">
+<title>Demo · Player White-Label para Radios</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://api.zeno.fm">
+<link rel="preconnect" href="https://itunes.apple.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700;800;900&family=Orbitron:wght@700;900&family=Playfair+Display:ital,wght@1,700&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   DEMO PLAYER WHITE-LABEL — un solo archivo, sin backend
+   El cliente cambia: nombre, stream, tema. Todo por configuracion.
+   ============================================================ */
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --radius-cover:16px;
+  --font-display:'Montserrat',sans-serif;
+  --font-body:'Montserrat',sans-serif;
+}
+body{
+  font-family:var(--font-body);
+  background:var(--bg);
+  color:var(--text);
+  min-height:100vh;
+  transition:background .4s,color .4s;
+}
+/* ---------- TEMAS ---------- */
+body[data-theme="rock"]{
+  --bg:#14100f; --bg2:#1e1815; --card:#231b17; --text:#f5efe9; --muted:#9c8f85;
+  --accent:#e8442e; --accent2:#ff9d3c; --eq:#e8442e;
+  --radius-cover:10px;
+  --font-display:'Montserrat',sans-serif; font-weight:400;
+}
+body[data-theme="pop"]{
+  --bg:#faf7fb; --bg2:#ffffff; --card:#ffffff; --text:#2a1f3d; --muted:#8b7fa8;
+  --accent:#e04fae; --accent2:#7c5cff; --eq:#e04fae;
+  --radius-cover:50%;
+  --font-display:'Montserrat',sans-serif;
+}
+body[data-theme="80s"]{
+  --bg:#0b0714; --bg2:#140a24; --card:#190d2e; --text:#f2eaff; --muted:#9a86c9;
+  --accent:#ff2ea6; --accent2:#22e6ff; --eq:#22e6ff;
+  --radius-cover:8px;
+  --font-display:'Orbitron',sans-serif;
+}
+body[data-theme="salsa"]{
+  --bg:#1c0f0a; --bg2:#2a140c; --card:#331a10; --text:#fbf0e4; --muted:#c09a7d;
+  --accent:#f5b41f; --accent2:#e8542e; --eq:#f5b41f;
+  --radius-cover:50%;
+  --font-display:'Montserrat',sans-serif;
+}
+body[data-theme="reggae"]{
+  --bg:#0d1a10; --bg2:#12231a; --card:#173021; --text:#eef7ea; --muted:#8fb394;
+  --accent:#ffc93c; --accent2:#e8542e; --eq:#ffc93c;
+  --radius-cover:26px;
+  --font-display:'Montserrat',sans-serif;
+}
+body[data-theme="baladas"]{
+  --bg:#12101f; --bg2:#191631; --card:#1f1b3a; --text:#f4f0fb; --muted:#a49bc6;
+  --accent:#e88ab0; --accent2:#8ab0e8; --eq:#e88ab0;
+  --radius-cover:50%;
+  --font-display:'Playfair Display',serif;
+}
+/* barra superior con acento por tema (reggae: franja rasta) */
+.top-accent{height:6px;width:100%;
+  background:linear-gradient(90deg,var(--accent),var(--accent2));}
+body[data-theme="reggae"] .top-accent{
+  background:linear-gradient(90deg,#e8542e 0 33%,#ffc93c 33% 66%,#2e9e4f 66% 100%);}
+
+/* ---------- LAYOUT ---------- */
+.wrap{max-width:520px;margin:0 auto;padding:0 18px 90px}
+header{display:flex;align-items:center;justify-content:space-between;padding:16px 0 10px}
+.brand{display:flex;align-items:center;gap:12px}
+.brand .logo{width:44px;height:44px;border-radius:50%;flex:0 0 auto;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:flex;align-items:center;justify-content:center;
+  font-weight:900;font-size:20px;color:#fff;font-family:'Montserrat',sans-serif}
+.brand .name{font-family:var(--font-display);font-weight:800;font-size:20px;letter-spacing:.5px}
+.brand .slogan{font-size:11px;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase}
+.live{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:800;
+  letter-spacing:2px;color:var(--accent);text-transform:uppercase}
+.live .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);opacity:.35}
+.live.on .dot{opacity:1;animation:pulse 1.4s infinite}
+@keyframes pulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 50%,transparent)}
+50%{transform:scale(1.15);box-shadow:0 0 0 7px transparent}}
+button.gear{background:var(--card);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);
+  color:var(--text);width:40px;height:40px;border-radius:12px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center}
+button.gear:hover{border-color:var(--accent)}
+
+/* ---------- NAV ---------- */
+nav.tabs{display:flex;gap:8px;margin:6px 0 18px}
+nav.tabs button{flex:1;padding:11px 0;border-radius:14px;border:1px solid transparent;
+  background:transparent;color:var(--muted);font-weight:700;font-size:13px;
+  letter-spacing:1px;cursor:pointer;font-family:var(--font-body);text-transform:uppercase}
+nav.tabs button.act{background:var(--card);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+
+/* ---------- PLAYER ---------- */
+.cover-wrap{display:flex;justify-content:center;margin:10px 0 22px;position:relative}
+.cover{width:min(72vw,300px);aspect-ratio:1;border-radius:var(--radius-cover);
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:flex;align-items:center;justify-content:center;overflow:hidden;
+  box-shadow:0 18px 50px -12px color-mix(in srgb,var(--accent) 55%,transparent);
+  transition:border-radius .4s}
+body[data-theme="80s"] .cover{box-shadow:0 0 0 3px var(--accent),0 0 28px var(--accent2),0 18px 50px -12px color-mix(in srgb,var(--accent) 55%,transparent)}
+.cover img{width:100%;height:100%;object-fit:cover;display:none}
+.cover svg{width:46%;height:46%;opacity:.85}
+.now{ text-align:center;margin-bottom:6px}
+.now .title{font-family:var(--font-display);font-size:clamp(20px,5.6vw,26px);font-weight:800;line-height:1.25}
+body[data-theme="baladas"] .now .title{font-style:italic;font-weight:700}
+body[data-theme="80s"] .now .title{letter-spacing:2px;text-transform:uppercase;text-shadow:0 0 14px color-mix(in srgb,var(--accent2) 60%,transparent)}
+.now .artist{color:var(--muted);font-size:14px;margin-top:4px;letter-spacing:.4px}
+.eq{display:flex;align-items:flex-end;justify-content:center;gap:5px;height:26px;margin:16px 0 8px}
+.eq span{width:5px;border-radius:3px;background:var(--eq);height:20%;
+  animation:eqb 1s ease-in-out infinite;animation-play-state:paused;opacity:.85}
+.eq span:nth-child(1){animation-delay:0s}.eq span:nth-child(2){animation-delay:.15s}
+.eq span:nth-child(3){animation-delay:.3s}.eq span:nth-child(4){animation-delay:.45s}
+.eq span:nth-child(5){animation-delay:.6s}
+@keyframes eqb{0%,100%{height:18%}50%{height:100%}}
+body.playing .eq span{animation-play-state:running}
+.controls{display:flex;align-items:center;justify-content:center;gap:22px;margin:14px 0 6px}
+.btn-main{width:74px;height:74px;border-radius:50%;border:none;cursor:pointer;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 10px 26px -6px color-mix(in srgb,var(--accent) 65%,transparent)}
+.btn-main:active{transform:scale(.96)}
+.btn-main svg{width:30px;height:30px}
+.vol{display:flex;align-items:center;gap:10px;justify-content:center;margin:8px 0 2px;color:var(--muted)}
+input[type=range]{width:150px;accent-color:var(--accent)}
+.status{text-align:center;font-size:12px;color:var(--muted);min-height:18px;letter-spacing:.5px}
+
+/* temas chips */
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:20px 0 4px}
+.chips .lbl{width:100%;text-align:center;font-size:11px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:2px}
+.chip{padding:8px 14px;border-radius:999px;border:1px solid color-mix(in srgb,var(--muted) 40%,transparent);
+  background:transparent;color:var(--muted);font-size:12px;font-weight:700;cursor:pointer;letter-spacing:.5px}
+.chip.act{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* historial */
+.hist{margin-top:22px}
+.hist h3{font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+.hist .h-item{display:flex;align-items:center;gap:12px;background:var(--card);
+  border-radius:14px;padding:9px 12px;margin-bottom:8px}
+.hist .h-item img{width:42px;height:42px;border-radius:calc(var(--radius-cover) * .45);object-fit:cover;flex:0 0 auto}
+.hist .h-item .t{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist .h-item .a{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hist .empty{font-size:12px;color:var(--muted);text-align:center;padding:14px;
+  border:1px dashed color-mix(in srgb,var(--muted) 40%,transparent);border-radius:14px}
+
+/* ---------- HOROSCOPO ---------- */
+#tab-horo h2{font-family:var(--font-display);font-size:22px;font-weight:800;margin:6px 0 2px}
+body[data-theme="baladas"] #tab-horo h2{font-style:italic}
+#tab-horo .sub{font-size:12px;color:var(--muted);margin-bottom:16px}
+.card-day{background:var(--card);border-radius:18px;padding:18px;margin-bottom:18px;
+  border:1px solid color-mix(in srgb,var(--accent) 25%,transparent);text-align:center}
+.card-day .cn{font-size:11px;letter-spacing:3px;text-transform:uppercase;color:var(--accent);font-weight:800}
+.card-day .cnum{font-family:var(--font-display);font-size:34px;font-weight:900;color:var(--accent2);margin:8px 0 2px}
+.card-day .cname{font-weight:800;font-size:17px}
+.card-day .crev{font-size:11px;color:var(--muted);margin-top:2px;letter-spacing:1px}
+.card-day .cmean{font-size:13px;color:var(--text);margin-top:10px;line-height:1.55}
+.grid-signs{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.sign{background:var(--card);border:1px solid color-mix(in srgb,var(--muted) 25%,transparent);
+  border-radius:14px;padding:12px 6px;text-align:center;cursor:pointer;transition:border-color .2s}
+.sign:hover,.sign.act{border-color:var(--accent)}
+.sign .sname{font-weight:800;font-size:13px}
+.sign .sdate{font-size:10px;color:var(--muted);margin-top:3px}
+.ai-note{font-size:11px;color:var(--muted);margin-top:16px;line-height:1.6;
+  border-left:3px solid var(--accent);padding-left:10px}
+/* modal lectura */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;
+  align-items:flex-end;justify-content:center;z-index:50;backdrop-filter:blur(3px)}
+.modal.open{display:flex}
+.modal .sheet{background:var(--bg2);width:100%;max-width:520px;border-radius:22px 22px 0 0;
+  padding:22px 22px 30px;animation:up .25s ease}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.modal .sheet h3{font-family:var(--font-display);font-size:20px;margin-bottom:2px}
+.modal .sheet .mdate{font-size:11px;color:var(--muted);letter-spacing:1px;margin-bottom:14px}
+.modal .sheet .line{margin:10px 0;font-size:13.5px;line-height:1.6}
+.modal .sheet .line b{color:var(--accent)}
+.modal .sheet .luck{margin-top:12px;font-size:12.5px;color:var(--muted)}
+.modal .sheet .luck b{color:var(--accent2)}
+.modal .close{margin-top:18px;width:100%;padding:13px;border-radius:14px;border:none;
+  background:var(--accent);color:#fff;font-weight:800;letter-spacing:1px;cursor:pointer;font-size:13px}
+
+/* ---------- DRAWER CONFIG ---------- */
+.drawer{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:60;backdrop-filter:blur(3px)}
+.drawer.open{display:block}
+.drawer .panel{position:absolute;top:0;right:0;height:100%;width:min(88vw,360px);
+  background:var(--bg2);padding:22px;overflow-y:auto;animation:right .25s ease}
+@keyframes right{from{transform:translateX(50px);opacity:0}to{transform:none;opacity:1}}
+.drawer h3{font-size:16px;font-weight:800;margin-bottom:4px}
+.drawer .hint{font-size:11.5px;color:var(--muted);line-height:1.6;margin-bottom:18px}
+.drawer label{display:block;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;
+  color:var(--muted);margin:14px 0 6px;font-weight:700}
+.drawer input{width:100%;padding:12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--muted) 40%,transparent);
+  background:var(--card);color:var(--text);font-size:14px;font-family:var(--font-body)}
+.drawer input:focus{outline:none;border-color:var(--accent)}
+.drawer .save{margin-top:20px;width:100%;padding:13px;border-radius:14px;border:none;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;
+  font-weight:800;letter-spacing:1px;cursor:pointer;font-size:13px}
+.drawer .closex{position:absolute;top:18px;right:18px;background:none;border:none;
+  color:var(--muted);font-size:22px;cursor:pointer}
+
+/* badge demo */
+.badge{position:fixed;right:14px;bottom:14px;background:var(--accent);color:#fff;
+  font-size:10px;font-weight:800;letter-spacing:2px;padding:7px 12px;border-radius:999px;
+  cursor:pointer;z-index:40;opacity:.9}
+footer{position:fixed;left:0;right:0;bottom:0;background:var(--bg2);
+  border-top:1px solid color-mix(in srgb,var(--muted) 20%,transparent);
+  padding:9px;text-align:center;font-size:11px;color:var(--muted);z-index:30}
+footer b{color:var(--accent)}
+@media(min-width:900px){
+  .wrap{max-width:760px}
+  .player-grid{display:grid;grid-template-columns:1fr 1fr;gap:26px;align-items:start}
+  .hist{margin-top:0}
+}
+</style>
+</head>
+<body data-theme="rock">
+<div class="top-accent"></div>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo" id="logoLetter">S</div>
+      <div>
+        <div class="name" id="radioName">Sikodark Radio</div>
+        <div class="slogan" id="radioSlogan">tu radio · tu estilo</div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px">
+      <div class="live" id="liveBadge"><span class="dot"></span><span id="liveTxt">En vivo</span></div>
+      <button class="gear" id="btnGear" aria-label="Configuracion">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button id="tabBtnPlayer" class="act">Player</button>
+    <button id="tabBtnHoro">Horoscopo</button>
+  </nav>
+
+  <!-- ============ TAB PLAYER ============ -->
+  <section id="tabPlayer">
+    <div class="player-grid">
+      <div>
+        <div class="cover-wrap">
+          <div class="cover" id="cover">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            <img id="coverImg" alt="Caratula">
+          </div>
+        </div>
+        <div class="now">
+          <div class="title" id="nowTitle">Tocando la radio</div>
+          <div class="artist" id="nowArtist">Pulsa play para escuchar</div>
+        </div>
+        <div class="eq"><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="controls">
+          <button class="btn-main" id="btnPlay" aria-label="Play">
+            <svg id="icoPlay" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
+            <svg id="icoPause" viewBox="0 0 24 24" fill="#fff" style="display:none"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+          </button>
+        </div>
+        <div class="vol">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4V5z"/></svg>
+          <input type="range" id="vol" min="0" max="100" value="80">
+        </div>
+        <div class="status" id="status">Listo para reproducir</div>
+
+        <div class="chips">
+          <div class="lbl">Tema del player (segun el estilo de tu radio)</div>
+          <button class="chip act" data-t="rock">Rock</button>
+          <button class="chip" data-t="pop">Pop</button>
+          <button class="chip" data-t="80s">80s</button>
+          <button class="chip" data-t="salsa">Salsa</button>
+          <button class="chip" data-t="reggae">Reggae</button>
+          <button class="chip" data-t="baladas">Baladas</button>
+        </div>
+      </div>
+
+      <div class="hist">
+        <h3>Ya sono</h3>
+        <div id="histList"><div class="empty">Cuando suenen canciones van apareciendo aca.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ TAB HOROSCOPO ============ -->
+  <section id="tabHoro" hidden>
+    <h2>Horoscopo del dia</h2>
+    <div class="sub" id="horoDate"></div>
+    <div class="card-day" id="cardDay"></div>
+    <div class="grid-signs" id="gridSigns"></div>
+    <p class="ai-note">ADD-ON IA: en el producto real cada lectura se genera nueva cada
+      manana con inteligencia artificial (texto y voz locutada), personalizada con el
+      nombre de la radio. Este demo usa lecturas de muestra.</p>
+  </section>
+</div>
+
+<!-- modal lectura signo -->
+<div class="modal" id="modal">
+  <div class="sheet">
+    <h3 id="mSign"></h3>
+    <div class="mdate" id="mDate"></div>
+    <div class="line" id="mAmor"></div>
+    <div class="line" id="mTrabajo"></div>
+    <div class="line" id="mEnergia"></div>
+    <div class="luck" id="mLuck"></div>
+    <button class="close" id="mClose">Cerrar</button>
+  </div>
+</div>
+
+<!-- drawer config -->
+<div class="drawer" id="drawer">
+  <div class="panel">
+    <button class="closex" id="drawerClose">&times;</button>
+    <h3>Configuracion del cliente</h3>
+    <p class="hint">Esto es lo que llena cada radio para recibir SU player.
+      El stream puede ser de Zeno.FM, Icecast (derstream y similares) o Shoutcast:
+      el player detecta solo de donde sacar el tema en vivo.
+      En el producto real, el cliente lo hace desde su panel, sin tocar codigo.</p>
+    <label>Nombre de la radio</label>
+    <input id="cfgNombre" placeholder="Ej: Radio Estrella 104.5">
+    <label>Slogan</label>
+    <input id="cfgSlogan" placeholder="Ej: La musica que te mueve">
+    <label>URL del stream</label>
+    <input id="cfgStream" placeholder="https://stream.zeno.fm/xxxxx">
+    <button class="save" id="cfgSave">Guardar y aplicar</button>
+  </div>
+</div>
+
+<div class="badge" id="badge">DEMO</div>
+<footer>Player white-label <b>·</b> demo comercial <b>·</b> 1 archivo, sin Firebase</footer>
+
+<script>
+"use strict";
+/* ================= CONFIG ================= */
+var DEFAULTS = {
+  nombre: "Sikodark Radio",
+  slogan: "tu radio · tu estilo",
+  stream: "https://stream.zeno.fm/xdkqr4btptutv"
+};
+var cfg = DEFAULTS;
+try {
+  var saved = localStorage.getItem("demo_cfg");
+  if (saved) cfg = Object.assign({}, DEFAULTS, JSON.parse(saved));
+} catch(e){}
+
+/* ================= HELPERS ================= */
+function $(id){ return document.getElementById(id); }
+function esc(s){
+  return String(s||"").replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+function mountOf(url){
+  var m = /zeno\.fm\/([A-Za-z0-9]+)/.exec(url||"");
+  return m ? m[1] : null;
+}
+function splitTitle(t){
+  t = (t||"").trim();
+  if(!t) return null;
+  var i = t.indexOf(" - ");
+  if(i > 0) return { artist: t.slice(0,i).trim(), title: t.slice(i+3).trim() };
+  return { artist: "", title: t };
+}
+
+/* ================= MARCA ================= */
+function applyBrand(){
+  $("radioName").textContent = cfg.nombre;
+  $("radioSlogan").textContent = cfg.slogan;
+  $("logoLetter").textContent = (cfg.nombre || "R").trim().charAt(0).toUpperCase();
+  document.title = cfg.nombre + " · En vivo";
+}
+
+/* ================= AUDIO ================= */
+var audio = new Audio();
+audio.preload = "none";
+audio.volume = 0.8;
+var wanted = false, retries = 0;
+
+function setPlayingUI(on){
+  document.body.classList.toggle("playing", on);
+  $("icoPlay").style.display = on ? "none" : "";
+  $("icoPause").style.display = on ? "" : "none";
+  $("liveBadge").classList.toggle("on", on);
+}
+function setStatus(s){ $("status").textContent = s; }
+
+$("btnPlay").addEventListener("click", function(){
+  wanted = !wanted;
+  if(wanted){
+    retries = 0;
+    startStream();
+  } else {
+    audio.pause();
+    setPlayingUI(false);
+    setStatus("Pausado");
+  }
+});
+$("vol").addEventListener("input", function(){ audio.volume = this.value/100; });
+
+function startStream(){
+  audio.src = cfg.stream + (cfg.stream.indexOf("?")>-1 ? "&" : "?") + "nocache=" + Date.now();
+  setStatus("Conectando...");
+  audio.play().then(function(){
+    setPlayingUI(true);
+    setStatus("Al aire · " + cfg.nombre);
+  }).catch(function(err){
+    wanted = false;
+    setPlayingUI(false);
+    var n = err && err.name ? err.name : "";
+    if(n === "NotAllowedError"){
+      setStatus("El navegador bloqueo el audio. Toca play otra vez.");
+    } else if(n === "NotSupportedError"){
+      setStatus("El stream no es compatible con este navegador.");
+    } else {
+      setStatus("No se pudo reproducir. Revisa tu conexion e intenta de nuevo.");
+    }
+  });
+}
+audio.addEventListener("error", function(){
+  if(!wanted) return;
+  setPlayingUI(false);
+  if(retries < 5){
+    retries++;
+    setStatus("Senal cortada · reintentando (" + retries + "/5)...");
+    setTimeout(startStream, 3000);
+  } else {
+    wanted = false;
+    setStatus("Senal no disponible en este momento.");
+  }
+});
+audio.addEventListener("waiting", function(){ if(wanted) setStatus("Buffering..."); });
+audio.addEventListener("playing", function(){
+  setPlayingUI(true);
+  setStatus("Al aire · " + cfg.nombre);
+});
+
+/* ================= METADATA UNIVERSAL =================
+   Detecta solo el tipo de servidor segun la URL:
+     1) Zeno.FM     → SSE en tiempo real (api.zeno.fm)
+     2) Icecast     → status-json.xsl cada 15 s (derstream, etc.)
+     3) Shoutcast 2 → stats?json=1 cada 15 s
+   Si nada responde, muestra el nombre de la radio.                */
+var es = null, metaTimer = null, currentKey = "";
+
+function initMeta(){
+  stopMeta();
+  var m = mountOf(cfg.stream);
+  if(m){ initZeno(m); return; }
+  if(/^https?:\/\//.test(cfg.stream)){ initPoller(); return; }
+  setNow(cfg.nombre, "Transmision en vivo", true);
+}
+function stopMeta(){
+  if(es){ es.close(); es = null; }
+  if(metaTimer){ clearInterval(metaTimer); metaTimer = null; }
+  setOyentes(null);
+}
+
+/* --- 1) Zeno: SSE en vivo --- */
+function initZeno(m){
+  try{
+    es = new EventSource("https://api.zeno.fm/mounts/metadata/subscribe/" + m);
+    es.onmessage = function(ev){
+      try{
+        var d = JSON.parse(ev.data);
+        applyTrack(splitTitle(d.streamTitle || ""));
+      }catch(e){}
+    };
+  }catch(e){}
+}
+
+/* --- 2/3) Icecast y Shoutcast: sondeo cada 15 s --- */
+function initPoller(){
+  pollNow();
+  metaTimer = setInterval(pollNow, 15000);
+}
+async function pollNow(){
+  try{ await pollIcecast(); return; }catch(e){}
+  try{ await pollShoutcast(); return; }catch(e){}
+}
+function streamParts(){
+  try{
+    var u = new URL(cfg.stream);
+    return { base: u.origin, path: (u.pathname || "/").replace(/\/+$/, "") || "/" };
+  }catch(e){ return null; }
+}
+async function pollIcecast(){
+  var p = streamParts(); if(!p) throw 0;
+  var r = await fetch(p.base + "/status-json.xsl");
+  var raw = await r.text();
+  var txt = raw.replace(/,\s*([}\]])/g, "$1");           /* comas colgantes */
+  var j = null;
+  try{ j = JSON.parse(txt); }catch(e){ j = null; }       /* JSON puede venir roto */
+  var s = null;
+  if(j && j.icestats && j.icestats.source){
+    var arr = j.icestats.source;
+    if(!Array.isArray(arr)) arr = [arr];
+    s = arr.filter(function(x){ return x.listenurl && x.listenurl.indexOf(p.path, x.listenurl.length - p.path.length) !== -1; })[0]
+       || arr.filter(function(x){ return x.title; })[0];
+  } else if(j){
+    /* algunos servers (derstream) indexan por mount: "/live.mp3": {...} */
+    s = j[p.path] || j["/" + p.path.replace(/^\//, "")];
+    if(!s || !s.title){
+      for(var k in j){ if(j[k] && j[k].title){ s = j[k]; break; } }
+    }
+  }
+  if(s && s.title){
+    applyTrack(splitTitle(s.title));
+    if(s.listeners != null) setOyentes(parseInt(s.listeners, 10) || 0);
+    return;
+  }
+  /* plan C: servers con JSON malformado (comillas sin escapar en titulos) */
+  var fb = icecastRegex(raw, p.path);
+  if(fb){
+    applyTrack(splitTitle(fb.title));
+    if(fb.listeners != null) setOyentes(fb.listeners);
+    return;
+  }
+  throw 0;
+}
+function icecastRegex(raw, path){
+  var start = raw.indexOf('"' + path + '"');
+  if(start < 0) return null;
+  var rest = raw.slice(start + path.length + 2);
+  var nm = rest.search(/,\s*\n\s*"\/[\w.-]+":\s*\{/);
+  var seg = (nm >= 0) ? rest.slice(0, nm) : rest.slice(0, 4000);
+  var m = seg.match(/"title"\s*:\s*"([\s\S]*?)"\s*(?:,\s*\n\s*"|\n)/);
+  if(!m) return null;
+  var title = m[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\").trim();
+  if(!title) return null;
+  var out = { title: title, listeners: null };
+  var ls = seg.match(/"listeners"\s*:\s*"?(\d+)/);
+  if(ls) out.listeners = parseInt(ls[1], 10);
+  return out;
+}
+async function pollShoutcast(){
+  var p = streamParts(); if(!p) throw 0;
+  var r = await fetch(p.base + "/stats?json=1");
+  var j = await r.json();
+  var t = j.songtitle || "";
+  if(!t) throw 0;
+  applyTrack(splitTitle(t));
+}
+function applyTrack(st){
+  if(!st || (!st.artist && !st.title)) return;
+  setNow(st.artist || cfg.nombre, st.title, !st.artist);
+  pushHistory(st.artist, st.title);
+  fetchCover(st.artist, st.title);
+}
+function setOyentes(n){
+  $("liveTxt").textContent = (n == null) ? "En vivo" : ("En vivo · " + n);
+  $("liveBadge").title = (n == null) ? "" : (n + " oyentes conectados");
+}
+function setNow(artist, title, isRadio){
+  $("nowTitle").textContent = title;
+  $("nowArtist").textContent = isRadio ? artist : "by " + artist;
+}
+function pushHistory(artist, title){
+  var key = (artist + "|" + title).toLowerCase();
+  if(key === currentKey) return;
+  currentKey = key;
+  hist.unshift({ artist: artist, title: title, cover: lastCoverUrl });
+  if(hist.length > 8) hist.pop();
+  renderHist();
+}
+
+/* ================= CARATULA ================= */
+var lastCoverUrl = null, lastCoverKey = "";
+function setCover(url){
+  lastCoverUrl = url;
+  var img = $("coverImg");
+  if(url){
+    img.src = url;
+    img.style.display = "block";
+  } else {
+    img.style.display = "none";
+    img.removeAttribute("src");
+  }
+}
+async function fetchCover(artist, title){
+  var key = (artist+"|"+title).toLowerCase();
+  if(key === lastCoverKey) return;
+  lastCoverKey = key;
+  var q = encodeURIComponent(((artist ? artist + " " : "") + title).trim());
+  /* 1) iTunes */
+  try{
+    var r = await fetch("https://itunes.apple.com/search?term=" + q + "&entity=song&limit=1");
+    var j = await r.json();
+    if(j.results && j.results[0] && j.results[0].artworkUrl100){
+      setCover(j.results[0].artworkUrl100.replace("100x100bb","600x600bb"));
+      return;
+    }
+  }catch(e){}
+  /* 2) Deezer */
+  try{
+    var r2 = await fetch("https://api.deezer.com/search?q=" + q + "&limit=1");
+    var j2 = await r2.json();
+    if(j2.data && j2.data[0] && j2.data[0].album && j2.data[0].album.cover_big){
+      setCover(j2.data[0].album.cover_big);
+      return;
+    }
+  }catch(e){}
+  /* 3) sin resultado */
+  setCover(null);
+}
+
+/* ================= HISTORIAL ================= */
+var hist = [];
+function renderHist(){
+  var el = $("histList");
+  if(!hist.length){
+    el.innerHTML = '<div class="empty">Cuando suenen canciones van apareciendo aca.</div>';
+    return;
+  }
+  var html = "";
+  for(var i=0;i<hist.length;i++){
+    var h = hist[i];
+    var img = h.cover
+      ? '<img src="' + esc(h.cover) + '" alt="" onerror="this.style.visibility=\'hidden\'">'
+      : '<div style="width:42px;height:42px;flex:0 0 auto;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2))"></div>';
+    html += '<div class="h-item">' + img +
+      '<div style="min-width:0"><div class="t">' + esc(h.title) + '</div>' +
+      '<div class="a">' + esc(h.artist || cfg.nombre) + '</div></div></div>';
+  }
+  el.innerHTML = html;
+}
+
+/* ================= TEMAS ================= */
+var chips = document.querySelectorAll(".chip");
+chips.forEach(function(c){
+  c.addEventListener("click", function(){
+    document.body.dataset.theme = c.dataset.t;
+    chips.forEach(function(x){ x.classList.toggle("act", x === c); });
+  });
+});
+
+/* ================= TABS ================= */
+$("tabBtnPlayer").addEventListener("click", function(){ switchTab(true); });
+$("tabBtnHoro").addEventListener("click", function(){ switchTab(false); });
+function switchTab(player){
+  $("tabPlayer").hidden = !player;
+  $("tabHoro").hidden = player;
+  $("tabBtnPlayer").classList.toggle("act", player);
+  $("tabBtnHoro").classList.toggle("act", !player);
+}
+
+/* ================= HOROSCOPO (demo local) ================= */
+var SIGNOS = [
+  {n:"Aries", d:"21 mar - 19 abr"}, {n:"Tauro", d:"20 abr - 20 may"},
+  {n:"Geminis", d:"21 may - 20 jun"}, {n:"Cancer", d:"21 jun - 22 jul"},
+  {n:"Leo", d:"23 jul - 22 ago"}, {n:"Virgo", d:"23 ago - 22 sep"},
+  {n:"Libra", d:"23 sep - 22 oct"}, {n:"Escorpio", d:"23 oct - 21 nov"},
+  {n:"Sagitario", d:"22 nov - 21 dic"}, {n:"Capricornio", d:"22 dic - 19 ene"},
+  {n:"Acuario", d:"20 ene - 18 feb"}, {n:"Piscis", d:"19 feb - 20 mar"}
+];
+var AMOR = [
+  "El dia viene con buena energia para el corazon: una conversacion pendiente puede aclarar mucho mas de lo que esperas.",
+  "No toda señal es lo que parece; mirá con calma antes de dar por hecho un cambio en tu vida amorosa.",
+  "Alguien piensa en vos mas de lo que se atreve a decir. Un gesto pequeño puede abrir esa puerta hoy.",
+  "Hoy conviene escuchar mas y hablar menos: el silencio protege lo que estas construyendo.",
+  "Si hay algo que sentís hace tiempo, hoy es buen momento para decirlo sin vueltas.",
+  "Los malentendidos de la semana se deshacen solos si dejás que el tiempo trabaje a tu favor."
+];
+var TRABAJO = [
+  "Tus ideas tienen peso hoy: exponelas con seguridad, alguien importante esta escuchando.",
+  "Un cambio pequeño en tu rutina puede destrabar un proyecto que sentias estancado.",
+  "Cuidá los detalles: lo que hoy parece menor puede marcar la diferencia manana.",
+  "Buena jornada para ordenar cuentas y planificar; el desorden se te nota y te resta energia.",
+  "Si te ofrecen algo nuevo, no respondas de inmediato: pensalo con la cabeza fria.",
+  "Tu constancia empieza a dar frutos, aunque todavia no se vean: seguí por esa via."
+];
+var ENERGIA = [
+  "Bajá el ritmo si el cuerpo lo pide; descansar tambien es avanzar.",
+  "Buen dia para moverte: una caminata larga ordena la cabeza mejor que mil vueltas.",
+  "Evitá discusiones innecesarias; tu energia vale mas que ganar una discusion.",
+  "El agua y la calma van contigo hoy: todo fluye mejor si no forces.",
+  "Cuidá las horas de sueño esta noche; manana lo vas a agradecer.",
+  "Un pequeño placer que pospones hace semanas se lo merece hoy."
+];
+var CONSEJO = [
+  "Consejo del dia: lo que no te deja dormir, hablalo. Lo que no depende de vos, soltalo.",
+  "Consejo del dia: la suerte favorece a quien ya esta en movimiento.",
+  "Consejo del dia: no midas tu dia por lo que falta; medilo por lo que ya avanzaste.",
+  "Consejo del dia: una decision pequeña y valiente vale mas que un gran plan detenido.",
+  "Consejo del dia: agradecer lo que ya tenes abre la puerta a lo que viene.",
+  "Consejo del dia: elegi la paz, aunque tengas razon."
+];
+var COLORES = ["rojo","dorado","celeste","verde","blanco","violeta","naranja","rosa"];
+var ARCANA = [
+  ["El Loco","Comienzos y coraje para saltar aunque no veas el fondo."],
+  ["El Mago","Tenes todas las herramientas: ahora se trata de usarlas."],
+  ["La Sacerdotisa","Escucha tu voz interna antes que el ruido de afuera."],
+  ["La Emperatriz","Abundancia y creatividad: día para crear y nutrir."],
+  ["El Emperador","Orden y estructura: pone limites con firmeza y calma."],
+  ["El Sumo Sacerdote","Tradicion y consejos sabios: escucha a quien ya camino ese camino."],
+  ["Los Enamorados","Una eleccion del corazon define el rumbo: elige con verdad."],
+  ["El Carro","Avance con determinacion: hoy los obstaculos se apartan."],
+  ["La Fuerza","Tu paciencia es mas fuerte que cualquier fuerza bruta."],
+  ["El Ermitano","Momento de mirar hacia adentro; la respuesta esta en el silencio."],
+  ["La Rueda de la Fortuna","El ciclo gira a tu favor: aprovecha la subida."],
+  ["La Justicia","Lo que sembraste vuelve; equilibrio y decisiones justas."],
+  ["El Colgado","Mira la situacion desde otro angulo: la pausa es parte del camino."],
+  ["La Muerte","Algo termina para que algo mejor empiece: dejalo ir."],
+  ["La Templanza","Mezcla calma y accion: el punto medio es tu aliado hoy."],
+  ["El Diablo","Cuidado con ataduras innecesarias: revisa de que te esclavis."],
+  ["La Torre","Estructuras falsas se caen; lo que queda, es de verdad."],
+  ["La Estrella","Esperanza y renovacion: tu luz se ve aunque no lo creas."],
+  ["La Luna","No todo es lo que parece; espera antes de decidir."],
+  ["El Sol","Exito y claridad: dia para brillar sin pedir permiso."],
+  ["El Juicio","Renace una oportunidad que creias cerrada: escucha el llamado."],
+  ["El Mundo","Cierre de ciclo con exito: celebra, lo lograste."]
+];
+function rng(seed){
+  return function(){
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function pick(arr, r){ return arr[Math.floor(r() * arr.length)]; }
+var hoy = new Date();
+var seedDay = hoy.getFullYear()*10000 + (hoy.getMonth()+1)*100 + hoy.getDate();
+var MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+var fechaTxt = hoy.getDate() + " de " + MESES[hoy.getMonth()] + " de " + hoy.getFullYear();
+$("horoDate").textContent = fechaTxt;
+
+/* carta del dia */
+(function(){
+  var start = new Date(hoy.getFullYear(), 0, 0);
+  var doy = Math.floor((hoy - start) / 86400000);
+  var idx = doy % ARCANA.length;
+  var rev = doy % 2 === 0 ? "derecha" : "invertida";
+  var c = ARCANA[idx];
+  $("cardDay").innerHTML =
+    '<div class="cn">Carta del dia</div>' +
+    '<div class="cnum">' + (idx + 1) + '</div>' +
+    '<div class="cname">' + esc(c[0]) + '</div>' +
+    '<div class="crev">' + rev.toUpperCase() + '</div>' +
+    '<div class="cmean">' + esc(c[1]) + '</div>';
+})();
+
+/* grilla signos */
+(function(){
+  var g = $("gridSigns");
+  SIGNOS.forEach(function(s, i){
+    var d = document.createElement("div");
+    d.className = "sign";
+    d.innerHTML = '<div class="sname">' + esc(s.n) + '</div><div class="sdate">' + esc(s.d) + '</div>';
+    d.addEventListener("click", function(){ abrirSigno(i); });
+    g.appendChild(d);
+  });
+})();
+function abrirSigno(i){
+  var s = SIGNOS[i];
+  var r = rng(seedDay + i * 977);
+  $("mSign").textContent = s.n;
+  $("mDate").textContent = s.d + " · " + fechaTxt;
+  $("mAmor").innerHTML = "<b>Amor:</b> " + esc(pick(AMOR, r));
+  $("mTrabajo").innerHTML = "<b>Trabajo:</b> " + esc(pick(TRABAJO, r));
+  $("mEnergia").innerHTML = "<b>Energia:</b> " + esc(pick(ENERGIA, r)) + " " + esc(pick(CONSEJO, r));
+  $("mLuck").innerHTML = "Numero de la suerte: <b>" + (1 + Math.floor(r()*98)) + "</b> · Color del dia: <b>" + esc(pick(COLORES, r)) + "</b>";
+  $("modal").classList.add("open");
+}
+$("mClose").addEventListener("click", function(){ $("modal").classList.remove("open"); });
+$("modal").addEventListener("click", function(ev){
+  if(ev.target === this) this.classList.remove("open");
+});
+
+/* ================= DRAWER ================= */
+$("btnGear").addEventListener("click", function(){
+  $("cfgNombre").value = cfg.nombre;
+  $("cfgSlogan").value = cfg.slogan;
+  $("cfgStream").value = cfg.stream;
+  $("drawer").classList.add("open");
+});
+$("drawerClose").addEventListener("click", function(){ $("drawer").classList.remove("open"); });
+$("drawer").addEventListener("click", function(ev){
+  if(ev.target === this) this.classList.remove("open");
+});
+$("cfgSave").addEventListener("click", function(){
+  var n = $("cfgNombre").value.trim();
+  var s = $("cfgSlogan").value.trim();
+  var u = $("cfgStream").value.trim();
+  if(n) cfg.nombre = n;
+  cfg.slogan = s || DEFAULTS.slogan;
+  if(/^https?:\/\/.+/.test(u)) cfg.stream = u;
+  try{ localStorage.setItem("demo_cfg", JSON.stringify(cfg)); }catch(e){}
+  applyBrand();
+  $("drawer").classList.remove("open");
+  wanted = false;
+  audio.pause();
+  setPlayingUI(false);
+  setStatus("Configuracion aplicada. Pulsa play.");
+  initMeta();
+});
+
+/* ================= BADGE DEMO ================= */
+$("badge").addEventListener("click", function(){ this.style.display = "none"; });
+
+/* ================= INICIO ================= */
+applyBrand();
+initMeta();
+</script>
+</body>
+</html>
