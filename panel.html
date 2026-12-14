@@ -7,6 +7,10 @@
 <title>Panel del DJ — Sikodark Radio</title>
 <style>
 /* ═══════════════════════════════════════════════════════════
+   v7.0 — CONEXIÓN DIRECTA: el panel habla DIRECTO con la torre
+   por HTTP (misma conexión con la que se abre). Cero Firebase,
+   cero cuota: comandos al instante, estado por sondeo, cola y
+   biblioteca desde la memoria de la torre.
    v6.18 — OYENTES REGISTRADOS: lista + borrado A PEDIDO (cero
    listeners de Firestore: se lee solo al abrir la lista).
    v6.15 — LOGIN BLINDADO: sal mandado + reintento + autodiagnóstico
@@ -277,6 +281,9 @@ button.btn.voz.grabando{background:rgba(255,90,90,.16);border-color:var(--err);c
 .transporte .btn-tr.verde:hover{background:rgba(125,240,154,.16)}
 .transporte .btn-tr.verde:active{background:rgba(125,240,154,.22)}
 .transporte .btn-tr:disabled{opacity:.35;cursor:not-allowed}
+.transporte .sep-tr{flex:0 0 1px;align-self:stretch;background:var(--border);margin:6px 4px}
+.transporte .btn-tr.toggle{flex:0 0 auto;min-width:54px}
+.transporte .btn-tr.toggle.activo{border-color:var(--accent,#e8442e);color:#fff;background:var(--accent,#e8442e)}
 
 /* v6.9: selector de playlists detectadas por la torre */
 .pl-lista{margin-top:10px;max-height:210px;overflow-y:auto;border:1px solid var(--border-2);
@@ -388,6 +395,9 @@ button:focus-visible{outline:2px solid rgba(245,157,61,.65);outline-offset:2px}
       <button class="btn-tr" id="trPause" title="Pausar">⏸</button>
       <button class="btn-tr peligro" id="trStop" title="Detener">⏹</button>
       <button class="btn-tr" id="trNext" title="Tema siguiente">⏭</button>
+      <span class="sep-tr"></span>
+      <button class="btn-tr toggle" id="trShuffle" title="Modo aleatorio (shuffle)">🔀</button>
+      <button class="btn-tr toggle" id="trRepeat" title="Repetir playlist">🔁</button>
     </div>
     <div id="boxSenal" class="senal oculto">
       <span id="senalPunto" class="spunto"></span>
@@ -535,18 +545,15 @@ button:focus-visible{outline:2px solid rgba(245,157,61,.65);outline-offset:2px}
 <!-- ==================== CARTEL DE AVISOS ==================== -->
 <div id="tabAvisos" class="oculto">
 
+  <!-- v7: el MISMO PIN del DJ habilita los avisos — ya no hay login de email -->
   <section class="card" id="cardAvisoLogin">
     <h2>Avisos — entrada del DJ</h2>
-    <p class="subt">Con la cuenta dueña de la radio (sikoradio@hotmail.com)</p>
-    <div class="etiq">Email</div>
-    <input type="email" id="avEmail" placeholder="sikoradio@hotmail.com" autocomplete="off">
-    <div class="etiq">Clave</div>
-    <input type="password" id="avClave" placeholder="La clave de Firebase de la radio" autocomplete="off">
+    <p class="subt">Los avisos se editan con la MISMA sesión del panel (el PIN del DJ)</p>
+    <div class="aviso">Entrá primero con el PIN en la pestaña <b>Torre de control</b> y volvé acá: la tarjeta de edición se desbloquea sola. (v7: la torre es la que guarda el aviso para la web — sin cuentas ni Firebase para vos.)</div>
     <div style="margin-top:12px">
-      <button class="btn grande" id="btnAvisoEntrar">Entrar al panel de avisos</button>
+      <button class="btn grande" id="btnAvisoIrPin">Ir a poner el PIN</button>
     </div>
     <div id="msjAvisoLogin" class="msj"></div>
-    <div class="aviso">El cartel de avisos es la imagen que se les muestra a los oyentes al abrir la web. Si nunca creaste la clave de esa cuenta: Firebase Console → Authentication → Users → seleccioná el usuario y ponéle contraseña.</div>
   </section>
 
   <section class="card oculto" id="cardAvisoEdit">
@@ -584,45 +591,88 @@ button:focus-visible{outline:2px solid rgba(245,157,61,.65);outline-offset:2px}
 
 <footer>sikodark · panel privado del DJ · torre <span id="verTorre">—</span></footer>
 
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
 <script>
 (function(){
 "use strict";
 
-/* ==================== base ==================== */
-firebase.initializeApp({
-  apiKey: "AIzaSyC9Q9N1TTqWRUpeh2lo7tGuG8lwTrvbHrA",
-  authDomain: "sikodarkradio-26a07.firebaseapp.com",
-  projectId: "sikodarkradio-26a07",
-  storageBucket: "sikodarkradio-26a07.firebasestorage.app",
-  messagingSenderId: "941041207378",
-  appId: "1:941041207378:web:994e34372109d30acf778b"
-});
-var db = firebase.firestore();
-/* v6.18: PRESENCIA — el panel le avisa a la torre que está abierto.
-   La torre (v6.18) lee presencia/panel cada 30s: panel abierto → publica
-   TODO en vivo; panel cerrado → se DORME y casi no gasta la cuota diaria
-   de Firebase. El panel escribe 1 doc cada 60s — nada, frente al ahorro. */
-var docPresencia = db.collection("presencia").doc("panel");
-function marcarPresencia(viva){
-  try{
-    docPresencia.set({ online: !!viva, ts: Date.now(), fuente: "panel-dj" },
-                     { merge: true });
-  }catch(e){ /* nada: si falla, la torre vuelve a dormirse sola */ }
-}
-firebase.auth().signInAnonymously().then(function(){
-  marcarPresencia(true);          /* al abrir la página: despertá la torre */
-}).catch(function(e){
-  console.log("[Panel] anon falló:", e && e.code);
-});
-setInterval(function(){ marcarPresencia(true); }, 60000);   /* renovar */
-document.addEventListener("visibilitychange", function(){
-  if (!document.hidden) marcarPresencia(true);   /* volviste a la pestaña */
-});
-window.addEventListener("pagehide", function(){ marcarPresencia(false); });
-window.addEventListener("beforeunload", function(){ marcarPresencia(false); });
+/* ==================== v7: CONEXIÓN DIRECTA (SIN Firebase) ====================
+   El panel habla DIRECTO con la torre por HTTP — la misma conexión con la
+   que se abre esta página. Comandos con respuesta AL INSTANTE, estado por
+   sondeo cada pocos segundos, cola/biblioteca/oyentes por la misma vía.
+   Cero Firestore: la cuota de Firebase ya no existe para el panel.
+   La torre sirve esta página en el puerto 8791 de la PC del estudio, así
+   que normalmente la dirección es la MISMA del sitio (location.origin).
+   Si se abre a mano (file://) probamos 127.0.0.1:8791 y la última que
+   haya funcionado (queda guardada en este navegador). */
+var API = (function(){
+  var base = null, probando = false;
+  var cand = [];
+  try{ if (location.origin && location.origin.indexOf("http") === 0) cand.push(location.origin); }catch(e){}
+  try{ var g = localStorage.getItem("sikodark-panel-base"); if (g && cand.indexOf(g) === -1) cand.push(g); }catch(e){}
+  cand.push("http://127.0.0.1:8791");
+
+  function pedir(metodo, ruta, cuerpo, ms){
+    if (!base) return Promise.reject({error: "sin conexión", mensaje: "no llego a la torre"});
+    return new Promise(function(res, rej){
+      var hecha = false;
+      var t = setTimeout(function(){
+        if (!hecha){ hecha = true; rej({error: "timeout", mensaje: "la torre no respondió"}); }
+      }, ms || 15000);
+      var cab = {"Content-Type": "application/json"};
+      try{ if (token) cab["Authorization"] = "Bearer " + token; }catch(e){}
+      fetch(base + ruta, {
+        method: metodo,
+        headers: cab,
+        body: (cuerpo === undefined || cuerpo === null) ? undefined : JSON.stringify(cuerpo)
+      }).then(function(r){
+        if (hecha) return;
+        hecha = true;
+        clearTimeout(t);
+        if (r.status === 401){ rej({vencida: true}); return; }
+        if (r.status === 429){ rej({cuota: true}); return; }
+        r.json().then(function(j){ res(j); }).catch(function(){ rej({error: "respuesta ilegible"}); });
+      }).catch(function(e){
+        if (hecha) return;
+        hecha = true;
+        clearTimeout(t);
+        rej({error: "red", detalle: String((e && e.message) || e || "")});
+      });
+    });
+  }
+
+  function get(ruta, ms){ return pedir("GET", ruta, null, ms); }
+  function post(ruta, cuerpo, ms){ return pedir("POST", ruta, cuerpo, ms); }
+
+  function conectar(){
+    if (base) return Promise.resolve(true);
+    if (probando) return Promise.resolve(false);
+    probando = true;
+    var i = 0;
+    function probarSiguiente(){
+      i++;
+      if (i >= cand.length){ base = null; probando = false; return Promise.resolve(false); }
+      return probar();
+    }
+    function probar(){
+      base = cand[i];
+      return fetch(base + "/api/info", {cache: "no-store"})
+        .then(function(r){ return r.json(); })
+        .then(function(j){
+          if (j && j.version){
+            probando = false;
+            try{ localStorage.setItem("sikodark-panel-base", base); }catch(e){}
+            return true;
+          }
+          return probarSiguiente();
+        })
+        .catch(function(){ return probarSiguiente(); });
+    }
+    return probar();
+  }
+
+  return { conectar: conectar, base: function(){ return base || ""; },
+           get: get, post: post };
+})();
 
 function $(id){ return document.getElementById(id); }
 function esc(s){
@@ -649,16 +699,18 @@ function cambiarTab(torre){
 }
 
 /* ==================== comandos a la torre ==================== */
+/* v7: respuesta AL INSTANTE por HTTP. Antes: escribir un doc en Firestore
+   y esperar el próximo ciclo de la torre (hasta 45s). Ahora: un POST y
+   la respuesta vuelve por la misma conexión. */
 function mandarComando(datos, msEspera){
-  var campos = Object.assign({ estado: "nuevo", fecha: Date.now() }, datos);
-  return db.collection("comandos_radioboss").add(campos).then(function(ref){
-    return new Promise(function(res){
-      var un = ref.onSnapshot(function(s){
-        var f = s.data();
-        if (f && f.estado === "hecho"){ un(); clearTimeout(t); res(f); }
-      }, function(){ un(); clearTimeout(t); res(null); });
-      var t = setTimeout(function(){ un(); res(null); }, msEspera || 45000);
-    });
+  return API.post("/api/comando",
+                  Object.assign({ fecha: Date.now() }, datos || {}),
+                  msEspera || 15000).then(function(r){
+    if (r && r.vencida) return {resultado: "error: PIN incorrecto o vencido — volvé a entrar"};
+    return r || null;
+  }).catch(function(e){
+    if (e && e.vencida) return {resultado: "error: PIN incorrecto o vencido — volvé a entrar"};
+    return null;      /* igual que siempre: null = la torre no respondió */
   });
 }
 
@@ -666,10 +718,9 @@ function mandarComando(datos, msEspera){
 var salTorre = null, ultimoEstado = null, ultimaEscritura = 0, primeraLectura = true;
 $("puntoTorre").classList.remove("on");
 
-/* v6.3: la torre está VIVA si acaba de escribir en Firestore. Los cambios
-   que llegan MIENTRAS la página abierta valen sin importar el reloj (fix
-   del "torre apagada" fantasma por relojes desparejos PC/celular). El
-   primer snapshot se acepta solo si el documento se ve fresco. */
+/* v6.3 → v7: la torre está VIVA si acaba de CONTESTAR por HTTP. El panel
+   la consulta cada 5 s (cada 25 s si la pestaña está escondida) — la
+   respuesta ES la señal de vida: nada de Firestore ni relojes desparejos. */
 function actualizarEstadoTorre(){
   var e = ultimoEstado || {};
   var viva = ultimaEscritura > 0 && Date.now() - ultimaEscritura < 45000;
@@ -692,34 +743,29 @@ function actualizarEstadoTorre(){
   }
 }
 
-db.collection("estado_radioboss").doc("actual").onSnapshot(function(snap){
-  if (!snap.exists) return;
-  var e = snap.data() || {};
+/* v7: el estado llega por HTTP (GET /api/estado) — misma lógica de render
+   de siempre, ahora alimentada por el sondeo. */
+function aplicarEstado(e){
+  if (!e || !e.version) return;
   ultimoEstado = e;
   salTorre = e.sal || salTorre;
 
-  /* v6.8: muestra la versión de la torre que está corriendo en el footer,
-     así el DJ ve claro si está en v6.8 (la buena) o una vieja. */
+  /* muestra la versión de la torre que está corriendo en el footer */
   if (e.torre_ver){
     var vt = $("verTorre");
-    /* v6.10: 'torre-v6.10' → 'v6.10' (el footer ya pone la palabra torre) */
     if (vt) vt.textContent = e.torre_ver.replace(/^torre-/, "");
   }
 
-  if (primeraLectura){
-    primeraLectura = false;
-    var senal = Math.max(e.actualizado || 0, e.torre_viva || 0);
-    if (senal && Date.now() - senal < 3 * 60 * 1000) ultimaEscritura = Date.now();
-  } else {
-    /* el documento cambió DE VERDAD ahora = la torre acaba de escribir */
-    ultimaEscritura = Date.now();
-  }
-  actualizarEstadoTorre();
+  /* respuesta recién llegada = torre viva AHORA */
+  primeraLectura = false;
+  ultimaEscritura = Date.now();
 
   if (e.al_aire && (e.al_aire.titulo || e.al_aire.artista)){
     $("boxAire").classList.remove("oculto");
     $("aireTema").textContent = e.al_aire.titulo || "—";
     $("aireArt").textContent = e.al_aire.artista || "";
+    /* v7.1: pintar el estado real de shuffle / repeat que viene de la torre */
+    pintarModos(e.al_aire);
     /* v6.13: carátula del tema al aire (iTunes) — SOLO se re-busca cuando
        cambió el tema (data-term distinto), así el snapshot de cada ciclo
        no genera pedidos repetidos. buscarCaratula cachea por término. */
@@ -753,28 +799,46 @@ db.collection("estado_radioboss").doc("actual").onSnapshot(function(snap){
   }
 
   if (!LISTA.viva){
-    /* v6.10: mientras no llegó la lista completa (torre vieja o primer
-       segundo de la carga) muestro la vista previa liviana de 12 */
+    /* mientras no llegó la lista completa muestro la vista previa de 12 */
     pintarPrevia(e.proximos || [], e.proximos_total);
   }
-}, function(err){
-  console.log("[Panel] sin estado:", err && err.code);
-  ultimaEscritura = 0;
-  if (err && esErrorCuota(err)){
-    /* v6.17: cuota agotada — cartel claro en vez de "torre apagada" */
-    $("boxApagada").classList.remove("oculto");
-    $("guiaTorre").classList.add("oculto");
-    $("btnLlamarTorre").classList.add("oculto");
-    $("txtApagada").innerHTML = txtCuota();
-    msjHerr("× Cuota de Firebase agotada — se recarga sola ~3:00 AM (Lima). NO reinicies nada.", false);
-  } else {
-    actualizarEstadoTorre();
-  }
-});
+}
 
-/* v6.3: re-chequeo cada 20s — si la torre deja de escribir, en menos de
-   1 minuto el panel la muestra apagada sin depender de la hora del doc */
-setInterval(actualizarEstadoTorre, 20000);
+/* ---- v7: el sondeo que reemplaza al onSnapshot ---- */
+var REV_LISTA = "";
+var SENAL_ESTADO = 0;
+
+function pedirLista(rev){
+  /* v6.10: la lista COMPLETA ahora viene por /api/playlist — solo se pide
+     cuando su firma cambió (cambió el tema al aire, el playlist o los
+     pedidos en cola). */
+  API.get("/api/playlist", 20000).then(function(d){
+    if (!d || !Array.isArray(d.temas)) return;
+    REV_LISTA = String(rev || d.rev || "");
+    LISTA.temas = d.temas;
+    LISTA.viva = true;
+    pintarLista();
+  }).catch(function(){ /* el próximo sondeo reintenta */ });
+}
+
+function sondearEstado(){
+  /* pestaña escondida: sondear cada ~25s alcanza (y ahorra batería) */
+  if (document.hidden && SENAL_ESTADO && Date.now() - SENAL_ESTADO < 25000) return;
+  API.get("/api/estado", 12000).then(function(e){
+    SENAL_ESTADO = Date.now();
+    aplicarEstado(e);
+    actualizarEstadoTorre();
+    var rev = String(e.lista_rev || "");
+    if (rev && rev !== REV_LISTA) pedirLista(rev);
+  }).catch(function(){
+    SENAL_ESTADO = 0;
+    ultimaEscritura = 0;
+    actualizarEstadoTorre();
+  });
+}
+document.addEventListener("visibilitychange", function(){
+  if (!document.hidden) SENAL_ESTADO = 0;   /* volviste: sondeo al toque */
+});
 
 /* ==================== v6.10: lista COMPLETA de próximos ==================== */
 /* La torre v6.10 publica TODOS los temas que vienen en estado_radioboss/
@@ -916,15 +980,8 @@ function pintarPrevia(prox, total){
   observarCaratulas();              /* v6.12: carátulas de iTunes de las filas visibles */
 }
 
-db.collection("estado_radioboss").doc("playlist").onSnapshot(function(snap){
-  if (!snap.exists) return;                 /* torre vieja: sigue la vista previa */
-  var d = snap.data() || {};
-  LISTA.temas = d.temas || [];
-  LISTA.viva = true;
-  pintarLista();
-}, function(err){
-  console.log("[Panel] sin lista completa:", err && err.code);
-});
+/* v7: la lista completa ya NO llega por onSnapshot — pedirLista() la trae
+   por /api/playlist cuando el sondeo detecta que cambió. */
 
 var tListaBusca = null;
 $("listaBusca").addEventListener("input", function(){
@@ -949,25 +1006,25 @@ window.__sikoLista = { lista: LISTA, pintar: pintarLista,
 
 /* ==================== v6.11: COLA siguiente ==================== */
 /* El DJ marca temas de la lista con el check «+» y tocan uno detrás del
-   otro ni bien termina el que está al aire. La cola vive en
-   estado_radioboss/cola (las reglas YA lo permiten) y la TORRE la
-   aplica: marca el primero como siguiente (setnexttrack) y lo saca
-   cuando entra al aire. Guardamos ARCHIVO (no posición) para que los
-   saltos/borrados no la rompan. */
+   otro ni bien termina el que está al aire. La cola vive en el ARCHIVO
+   LOCAL de la torre (datos_locales/cola.json — v7) y la TORRE la aplica:
+   marca el primero como siguiente (setnexttrack) y lo saca cuando entra
+   al aire. Guardamos ARCHIVO (no posición) para que los saltos/borrados
+   no la rompan. */
 var COLA = {items: [], viva: false};
 var COLA_MAX = 50;
-var colaDoc = db.collection("estado_radioboss").doc("cola");
-colaDoc.onSnapshot(function(snap){
-  var d = snap.exists ? (snap.data() || {}) : {};
-  var arr = Array.isArray(d.items) ? d.items : [];
+function aplicarCola(items){
+  var arr = Array.isArray(items) ? items : [];
   COLA.items = arr.filter(function(i){ return i && i.archivo; });
   COLA.viva = true;
   pintarCola();
   marcarCola();
-}, function(err){
-  console.log("[Panel] sin cola:", err && err.code);
-  COLA.viva = false;
-});
+}
+function cargarCola(){
+  API.get("/api/cola", 10000).then(function(d){
+    if (d && d.ok) aplicarCola(d.items);
+  }).catch(function(){ COLA.viva = false; });
+}
 
 function colaTiene(archivo){
   return COLA.items.some(function(i){ return i && i.archivo === archivo; });
@@ -975,10 +1032,15 @@ function colaTiene(archivo){
 function colaGuardar(items, msj){
   if (!token){ msjHerr("Poné el PIN primero.", false); return; }
   if (items.length > COLA_MAX) items = items.slice(0, COLA_MAX);
-  colaDoc.set({ items: items, actualizado: Date.now() }).then(function(){
+  API.post("/api/cola", { token: token, items: items }, 12000).then(function(d){
+    if (d && d.ok && Array.isArray(d.items)) aplicarCola(d.items);
     if (msj) msjHerr(msj, true);
   }).catch(function(e){
-    msjHerr("× No pude guardar la cola (" + esc((e && e.code) || "error") + ").", false);
+    if (e && e.vencida){
+      siSesionVencida({resultado: "error: PIN incorrecto o vencido"});
+      return;
+    }
+    msjHerr("× No pude guardar la cola (" + esc((e && e.error) || "error") + ").", false);
   });
 }
 function colaToggle(t){
@@ -1103,18 +1165,20 @@ function pintarBorradores(){
 
 function msjPin(txt, ok){ pintarMsj($("msjPin"), txt, ok); }
 
-/* v6.17: reconocer el error 429 "cuota diaria agotada" de Firebase. Antes
-   caía en "revisá tu internet" y el DJ reiniciaba la torre al pedo — la
-   cuota se recarga sola ~3 AM hora Lima y el panel vuelve funcionando. */
+/* v6.17 → v7: el panel ya NO usa Firebase para nada — esto solo puede
+   aparecer en las herramientas que la torre consulta A PEDIDO (oyentes,
+   «me gusta», avisos). */
 function esErrorCuota(e){
-  var s = String((e && e.code) || e || "");
+  if (e && e.cuota === true) return true;
+  var s = String((e && (e.code || e.error)) || e || "");
   var m = String((e && e.message) || "");
-  return s.indexOf("resource-exhausted") !== -1 || m.indexOf("quota") !== -1;
+  return s.indexOf("resource-exhausted") !== -1 || m.indexOf("quota") !== -1 ||
+         s.indexOf("cuota") !== -1;
 }
 function txtCuota(){
   return "<b>Firebase se quedó sin la cuota GRATIS de hoy</b> — se recarga sola a las ~3:00 AM hora Lima. " +
-    "La torre y RadioBOSS pueden estar bien: <b>NO reinicies nada</b>. Cuando se recargue la cuota, el panel vuelve solo. " +
-    "(Con la torre v6.18 instalada en la PC del estudio, esto ya no vuelve a pasar.)";
+    "El PANEL y RadioBOSS pueden estar bien (van directo a la torre, sin Firebase): esto solo afecta las " +
+    "herramientas de oyentes/«me gusta»/avisos. <b>NO reinicies nada</b> — cuando se recargue la cuota vuelven solas.";
 }
 function msjHerr(txt, ok){ pintarMsj($("msjHerr"), txt, ok); }
 function pintarMsj(el, txt, ok){
@@ -1128,6 +1192,8 @@ function mostrarSesion(){
   $("cardHerr").classList.remove("oculto");
   $("cardOyentes").classList.remove("oculto");
   pintarBorradores();
+  try{ actualizarCardAviso(); }catch(e){}
+  try{ cargarCola(); }catch(e){}
 }
 function mostrarPin(){
   $("pinRow").classList.remove("oculto");
@@ -1135,36 +1201,29 @@ function mostrarPin(){
   $("cardHerr").classList.add("oculto");
   $("cardOyentes").classList.add("oculto");
   pintarBorradores();
+  try{ actualizarCardAviso(); }catch(e){}
 }
 pintarBorradores();
 if (token) mostrarSesion();
 
-/* v6.14: si hay token guardado, verificarlo al toque con un ping.
-   Cada vez que la torre reinicia, las sesiones se borran (viven en la
-   memoria de la torre) — antes el panel mostraba «DJ conectado» con un
-   token muerto y el primer comando lo tiraba al login a mitad de uso.
-   v6.18: espera 45s y no 20s — la torre puede estar DORMIDA (se despierta
-   sola leyendo la presencia que este panel acaba de marcar, ~30s). */
+/* v7: si hay token guardado, verificarlo al toque con un ping (respuesta
+   AL INSTANTE — ya no hay torre dormida que esperar 45s). */
 if (token){
-  mandarComando({ tipo: "ping", token: token }, 45000).then(function(r){
+  mandarComando({ tipo: "ping", token: token }, 15000).then(function(r){
     if (r && r.resultado === "ok") return;          /* sesión viva */
     token = null;
     try{ localStorage.removeItem("sikodark-panel-token"); }catch(e){}
     mostrarPin();
-    msjPin("La torre no contestó el ping (¿está abierta en la PC? ¿ya instalaste la v6.18?) — volvé a poner el PIN.", false);
+    msjPin(r && r.resultado && r.resultado.indexOf("vencido") !== -1
+      ? "La sesión venció — volvé a poner el PIN."
+      : "La torre no contestó el ping (¿está abierta en la PC? ¿ya instalaste la v7?) — volvé a poner el PIN.", false);
   });
 }
 
-/* v6.15: LOGIN blindado con autodiagnóstico.
-   - Pide el sal FRESCO al servidor (.get(), no caché) y lo MANDA en el
-     comando: si la torre que contesta es otra copia (dos ventanas
-     abiertas) o la torre reinició a mitad del intento, el PIN correcto
-     entra igual.
-   - Si falla y el sal cambió en el medio → 1 reintento automático.
-   - Si falla de verdad, el mensaje dice la CAUSA REAL (PIN mal escrito /
-     dos torres peleando el sal / torre apagada / Firebase caído), y abajo
-     queda la versión de la torre y la antigüedad de los datos: una
-     captura de pantalla basta para diagnosticar sin adivinar. */
+/* v6.15 → v7: LOGIN blindado con autodiagnóstico — igual de robusto, pero
+   directo a la torre: pide el sal FRESCO (/api/info) y lo manda en el
+   auth; si el sal cambió en el medio, reintenta 1 vez; si falla de verdad
+   el mensaje dice la CAUSA REAL. */
 $("btnEntrar").onclick = function(){
   var pin = $("inpPin").value.trim();
   if (!pin) return;
@@ -1190,14 +1249,14 @@ $("btnEntrar").onclick = function(){
     msjPin(msg + (ok ? "" :
       "<br><small style=\"opacity:.75\">" + esc(diagTorre()) + "</small>"), ok);
   }
-  /* v6.17: si el error es cuota, la explicación es OTRA — no internet */
+  /* si el error es cuota (solo herramientas a pedido), la explicación es OTRA */
   function finLoginErr(e){
     if (esErrorCuota(e)){ msjPin(txtCuota(), false); return; }
-    finLogin("No pude conectar con Firebase (" + esc(String((e && e.code) || e || "error")) + ") — revisá tu internet.", false);
+    finLogin("No pude conectar con la torre (" + esc(String((e && (e.error || e.code)) || e || "error")) + ") — ¿está abierta en la PC del estudio?", false);
   }
   function salFresco(){
-    return db.collection("estado_radioboss").doc("actual").get().then(function(doc){
-      return (doc.exists && doc.data() && doc.data().sal) || "";
+    return API.get("/api/info", 10000).then(function(j){
+      return (j && j.sal) || "";
     });
   }
   function intentar(sal){
@@ -1211,7 +1270,7 @@ $("btnEntrar").onclick = function(){
         try{ localStorage.setItem("sikodark-panel-token", token); }catch(e){}
         $("inpPin").value = "";
         mostrarSesion();
-        finLogin("¡Hola DJ! Sesión abierta por 12 horas (ahora aguanta reinicios de la torre).", true);
+        finLogin("¡Hola DJ! Sesión abierta por 12 horas (aguanta reinicios de la torre).", true);
         return;
       }
       if (!rta){
@@ -1252,8 +1311,8 @@ $("btnEntrar").onclick = function(){
     if (!sal){
       var viva = ultimaEscritura > 0 && Date.now() - ultimaEscritura < 45000;
       finLogin(viva
-        ? "La torre está viva pero todavía no publicó la clave — esperá 15 s y probá de nuevo."
-        : "La torre de la PC del estudio está apagada — abrí <b>arrancar_torre.bat</b> primero.", false);
+        ? "La torre está viva pero todavía no dio la clave — esperá 15 s y probá de nuevo."
+        : "La torre de la PC del estudio está apagada o no la alcanzo desde acá — abrí <b>arrancar_torre.bat</b> primero.", false);
       return;
     }
     intentar(sal);
@@ -1364,6 +1423,44 @@ $("trStop").onclick  = function(){
   trEnviar("detener", "⏹ Deteniendo");
 };
 $("trNext").onclick  = function(){ trEnviar("saltar", "⏭ Saltando al siguiente"); };
+
+/* === v7.1: botones de modo aleatorio y repetición === */
+function toggleModo(tipo, btn, labelOn, labelOff){
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  msjHerr("Cambiando " + (tipo === "shuffle" ? "aleatorio" : "repetición") + "…", true);
+  mandarComando({ tipo: tipo, valor: "toggle", token: token }).then(function(r){
+    if (siSesionVencida(r)) return;
+    if (r && r.resultado === "ok"){
+      var on = (r.estado === "on" || r.estado === "true" || r.estado === "1");
+      btn.classList.toggle("activo", on);
+      btn.style.background = on ? "var(--accent,#e8442e)" : "";
+      btn.style.color = on ? "#fff" : "";
+      msjHerr((on ? labelOn : labelOff) + ".", true);
+    } else {
+      msjHerr("× " + esc((r && r.resultado) || "la torre no respondió"), false);
+    }
+  });
+}
+$("trShuffle").onclick = function(){
+  toggleModo("shuffle", $("trShuffle"), "🔀 Aleatorio ON", "🔀 Aleatorio OFF");
+};
+$("trRepeat").onclick = function(){
+  toggleModo("repeat", $("trRepeat"), "🔁 Repetir ON", "🔁 Repetir OFF");
+};
+/* al cargar el panel, pintar los botones segun el estado real */
+function pintarModos(pb){
+  if (!pb) return;
+  var sh = (pb.shuffle || "").toLowerCase();
+  var rp = (pb.repeat || "").toLowerCase();
+  var shOn = sh === "on" || sh === "true" || sh === "1";
+  var rpOn = rp === "on" || rp === "true" || rp === "1";
+  $("trShuffle").classList.toggle("activo", shOn);
+  $("trShuffle").style.background = shOn ? "var(--accent,#e8442e)" : "";
+  $("trShuffle").style.color = shOn ? "#fff" : "";
+  $("trRepeat").classList.toggle("activo", rpOn);
+  $("trRepeat").style.background = rpOn ? "var(--accent,#e8442e)" : "";
+  $("trRepeat").style.color = rpOn ? "#fff" : "";
+}
 
 /* ==================== v6.6/v6.9: cambiar el playlist de RadioBOSS ==================== */
 /* v6.9: si el <select> tiene una playlist elegida, la usa; si no, mira el
@@ -1885,15 +1982,13 @@ function cargarBiblioteca(ok){
   if (biblioteca) return ok(biblioteca);
   if (bibliotecaCargando) return;
   bibliotecaCargando = true;
-  db.collection("biblioteca_piezas").get().then(function(snap){
-    var archivos = [];
-    snap.forEach(function(d){
-      var f = d.data();
-      if (f && f.archivos && f.archivos.length) archivos = archivos.concat(f.archivos);
-    });
+  /* v7: el índice de música sale de la MEMORIA de la torre (/api/biblioteca)
+     — ya no hay que leer los chunks de biblioteca_piezas en Firestore. */
+  API.get("/api/biblioteca", 40000).then(function(d){
+    var archivos = (d && d.archivos) || [];
     biblioteca = archivos.map(function(r){
       var it = parsearPista(r);
-      /* v6.4: el índice incluye las CARPETAS — la banda vive ahí */
+      /* el índice incluye las CARPETAS — la banda vive ahí */
       it._n = normTxt(it.artista + " " + it.titulo + " " + it.base
                       + " " + it.carpeta + " " + it.carpeta2);
       it._nb = normTxt(it.base);
@@ -2044,7 +2139,11 @@ var oyentesDocs = [];
 
 function msjOy(txt, ok){ pintarMsj($("msjOyentes"), txt, ok); }
 
-function aMillis(t){ return (t && typeof t.toMillis === "function") ? t.toMillis() : 0; }
+function aMillis(t){
+  /* v7: la torre convierte las fechas de Firestore a epoch millis (número) */
+  if (typeof t === "number") return t;
+  return (t && typeof t.toMillis === "function") ? t.toMillis() : 0;
+}
 
 function haceCuanto(ms){
   if (!ms || ms <= 0) return "sin fecha";
@@ -2058,11 +2157,13 @@ function haceCuanto(ms){
 function cargarOyentes(){
   $("oyVer").disabled = true;
   $("oyVer").textContent = "…";
-  db.collection("usuarios").get().then(function(snap){
+  /* v7: la torre lee los oyentes POR ESTA VEZ (a pedido) y los devuelve —
+     el panel sigue sin tocar Firestore jamás. */
+  API.get("/api/oyentes", 25000).then(function(d){
     $("oyVer").disabled = false;
     $("oyVer").textContent = "Actualizar";
     var docs = [];
-    snap.forEach(function(d){ docs.push({ id: d.id, f: d.data() || {} }); });
+    ((d && d.oyentes) || []).forEach(function(o){ docs.push({ id: o.id, f: o.campos || {} }); });
     docs.sort(function(a, b){
       var oa = a.f.online === true ? 1 : 0, ob = b.f.online === true ? 1 : 0;
       if (oa !== ob) return ob - oa;
@@ -2097,22 +2198,22 @@ function cargarOyentes(){
     $("oyVer").disabled = false;
     $("oyVer").textContent = "Ver la lista";
     if (esErrorCuota(e)){ msjOy(txtCuota(), false); return; }
-    msjOy("No pude leer los oyentes: " + esc(String((e && e.code) || e)), false);
+    msjOy("No pude leer los oyentes: " + esc(String((e && (e.error || e.code)) || e || "la torre no respondió")), false);
   });
 }
 
 function borrarDocs(col, lista, alFinal){
-  var i = 0, errores = 0;
-  function siguiente(){
-    if (i >= lista.length){ alFinal(errores, false); return; }
-    var x = lista[i++];
-    db.collection(col).doc(x.id).delete().then(siguiente).catch(function(e){
-      if (esErrorCuota(e)){ msjOy(txtCuota(), false); alFinal(0, true); return; }
-      errores++;
-      siguiente();
-    });
-  }
-  siguiente();
+  /* v7: BORRADO EN UN SOLO PEDIDO — la torre borra todos y devuelve el
+     recuento (antes era 1 pedido por doc contra Firestore). */
+  var ids = [];
+  lista.forEach(function(x){ if (x && x.id) ids.push(x.id); });
+  var ruta = (col === "megustas") ? "/api/megustas/limpiar" : "/api/oyentes/borrar";
+  API.post(ruta, { ids: ids }, 60000).then(function(d){
+    alFinal((d && Number(d.errores) > 0) ? 1 : 0, false);
+  }).catch(function(e){
+    if (esErrorCuota(e)){ msjOy(txtCuota(), false); alFinal(0, true); return; }
+    alFinal(1, false);
+  });
 }
 
 $("oyVer").onclick = cargarOyentes;
@@ -2125,13 +2226,13 @@ $("oyLista").addEventListener("click", function(e){
   var nom = (fila.querySelector(".oy-nom") || {}).textContent || "oyente";
   if (!confirm('¿Borrar a "' + nom + '" de los oyentes registrados?')) return;
   b.disabled = true;
-  db.collection("usuarios").doc(id).delete().then(function(){
+  API.post("/api/oyentes/borrar", { ids: [id] }, 20000).then(function(){
     msjOy("Borrado: " + esc(nom), true);
     cargarOyentes();
   }).catch(function(e){
     b.disabled = false;
     if (esErrorCuota(e)){ msjOy(txtCuota(), false); return; }
-    msjOy("No pude borrar: " + esc(String((e && e.code) || e)), false);
+    msjOy("No pude borrar: " + esc(String((e && (e.error || e.code)) || e || "error")), false);
   });
 });
 
@@ -2162,11 +2263,11 @@ $("oyMegustas").onclick = function(){
   var b = $("oyMegustas");
   b.disabled = true;
   b.textContent = "…";
-  db.collection("megustas").get().then(function(snap){
+  API.get("/api/megustas", 20000).then(function(d){
     b.disabled = false;
     b.textContent = "Limpiar «me gusta» viejos";
     var lista = [];
-    snap.forEach(function(d){ lista.push({ id: d.id }); });
+    ((d && d.ids) || []).forEach(function(id){ lista.push({ id: id }); });
     if (!lista.length){ msjOy("No hay «me gusta» guardados — ya estaba limpio.", true); return; }
     if (!confirm("Hay " + lista.length + " «me gusta» guardados (de la pantalla vieja de oyentes).\n¿Los borro todos de una?")) return;
     borrarDocs("megustas", lista, function(err, cuota){
@@ -2177,49 +2278,41 @@ $("oyMegustas").onclick = function(){
     b.disabled = false;
     b.textContent = "Limpiar «me gusta» viejos";
     if (esErrorCuota(e)){ msjOy(txtCuota(), false); return; }
-    msjOy("No pude leer los «me gusta»: " + esc(String((e && e.code) || e)), false);
+    msjOy("No pude leer los «me gusta»: " + esc(String((e && (e.error || e.code)) || e || "error")), false);
   });
 };
 
 /* ==================== cartel de avisos ==================== */
-var avisoDoc = null;   /* última copia de config/avisos */
+/* v7: YA NO hay login de email para los avisos — el MISMO PIN del DJ
+   habilita todo (la torre es la que escribe en Firestore). */
+var avisoDoc = null;   /* última copia del aviso (la guarda la torre) */
 
-firebase.auth().onAuthStateChanged(function(u){
-  var logueado = !!(u && u.email);
+function actualizarCardAviso(){
+  var logueado = !!token;
   $("cardAvisoLogin").classList.toggle("oculto", logueado);
   $("cardAvisoEdit").classList.toggle("oculto", !logueado);
   if (logueado){
-    $("txtAvisoSesion").textContent = "Conectado: " + u.email;
+    $("txtAvisoSesion").textContent = "Conectado: DJ (PIN del panel)";
     escucharAviso();
   }
-});
+}
 
-$("btnAvisoEntrar").onclick = function(){
-  var em = $("avEmail").value.trim(), cl = $("avClave").value;
-  if (!em || !cl){ pintarMsj($("msjAvisoLogin"), "Completá el email y la clave.", false); return; }
-  $("btnAvisoEntrar").disabled = true;
-  $("btnAvisoEntrar").textContent = "…";
-  firebase.auth().signInWithEmailAndPassword(em, cl).then(function(){
-    $("btnAvisoEntrar").disabled = false;
-    $("btnAvisoEntrar").textContent = "Entrar al panel de avisos";
-    $("avClave").value = "";
-  }).catch(function(e){
-    $("btnAvisoEntrar").disabled = false;
-    $("btnAvisoEntrar").textContent = "Entrar al panel de avisos";
-    var m = "No se pudo entrar";
-    if (e && e.code === "auth/user-not-found") m = "Esa cuenta no existe como usuario de Firebase Authentication — creala en Firebase Console → Authentication → Users.";
-    else if (e && e.code === "auth/wrong-password") m = "Clave incorrecta.";
-    else if (e && e.code === "auth/too-many-requests") m = "Demasiados intentos — esperá un rato.";
-    else if (e && e.message) m = e.message;
-    pintarMsj($("msjAvisoLogin"), esc(m), false);
-  });
+$("btnAvisoIrPin").onclick = function(){
+  cambiarTab(true);
+  try{ $("inpPin").focus(); }catch(e){}
 };
-$("avClave").addEventListener("keydown", function(e){ if (e.key === "Enter") $("btnAvisoEntrar").click(); });
-$("btnAvisoSalir").onclick = function(){ firebase.auth().signOut(); };
+$("btnAvisoSalir").onclick = function(){
+  if (!confirm("¿Cerrar la sesión del DJ en este panel?")) return;
+  token = null;
+  try{ localStorage.removeItem("sikodark-panel-token"); }catch(e){}
+  mostrarPin();
+  msjPin("Sesión cerrada.", true);
+};
 
 function escucharAviso(){
-  db.collection("config").doc("avisos").onSnapshot(function(snap){
-    avisoDoc = snap.exists ? (snap.data().anuncio || {}) : {};
+  API.get("/api/avisos", 15000).then(function(d){
+    if (d && d.cuota){ pintarMsj($("msjAviso"), txtCuota(), false); return; }
+    avisoDoc = (d && d.anuncio) || {};
     $("avImagen").value = avisoDoc.imagen || "";
     $("avDuracion").value = Number(avisoDoc.duracionSegundos) || 35;
     $("avActivo").checked = avisoDoc.activo !== false;
@@ -2228,8 +2321,8 @@ function escucharAviso(){
     var f = pub ? new Date(pub).toLocaleString("es-AR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "—";
     $("avEstado").innerHTML = "Última publicación: <b>" + esc(f) + "</b> · estado: <b>" +
       (avisoDoc.activo === false ? "oculto" : "activo") + "</b>";
-  }, function(e){
-    pintarMsj($("msjAviso"), "No se pudo leer el aviso: " + esc(e && e.code || ""), false);
+  }).catch(function(){
+    pintarMsj($("msjAviso"), "No se pudo leer el aviso — ¿la torre está abierta en la PC?", false);
   });
 }
 
@@ -2251,10 +2344,16 @@ function guardarAviso(publicar, ocultar){
   $("btnAvisoGuardar").disabled = true;
   $("btnAvisoPublicar").disabled = true;
   $("btnAvisoOcultar").disabled = true;
-  db.collection("config").doc("avisos").set({ anuncio: a }, { merge: true }).then(function(){
+  /* v7: la torre es la que escribe el aviso en la web pública */
+  API.post("/api/avisos", { anuncio: a }, 20000).then(function(d){
     $("btnAvisoGuardar").disabled = false;
     $("btnAvisoPublicar").disabled = false;
     $("btnAvisoOcultar").disabled = false;
+    if (d && d.ok === false){
+      pintarMsj($("msjAviso"), d.cuota ? txtCuota()
+        : "No se pudo guardar (" + esc(d.error || "error") + ")", false);
+      return;
+    }
     if (publicar) pintarMsj($("msjAviso"), "Publicado — los oyentes lo ven al abrir la web.", true);
     else if (ocultar) pintarMsj($("msjAviso"), "Cartel ocultado.", true);
     else pintarMsj($("msjAviso"), "Cambios guardados.", true);
@@ -2263,9 +2362,8 @@ function guardarAviso(publicar, ocultar){
     $("btnAvisoPublicar").disabled = false;
     $("btnAvisoOcultar").disabled = false;
     var m = "No se pudo guardar";
-    if (e && (e.code === "permission-denied" || String(e.message||"").indexOf("permission") !== -1))
-      m = "Permisos insuficientes — solo la cuenta sikoradio@hotmail.com puede cambiar los avisos.";
-    else if (e && e.message) m = e.message;
+    if (esErrorCuota(e)) m = txtCuota();
+    else if (e && e.vencida) m = "La sesión venció — volvé a poner el PIN.";
     pintarMsj($("msjAviso"), esc(m), false);
   });
 }
@@ -2273,7 +2371,29 @@ $("btnAvisoGuardar").onclick = function(){ guardarAviso(false, false); };
 $("btnAvisoPublicar").onclick = function(){ guardarAviso(true, false); };
 $("btnAvisoOcultar").onclick = function(){ guardarAviso(false, true); };
 
-console.log("[Panel] listo — v6.18 (oyentes registrados: listar y borrar a pedido, sin listeners)");
+/* ==================== v7: ARRANQUE DE LA CONEXIÓN ====================
+   Conectar con la torre (misma dirección del sitio, o 127.0.0.1:8791 si
+   se abrió a mano) y arrancar el sondeo. Desde acá el panel ya no necesita
+   internet para nada: todo pasa entre esta página y la torre. */
+conectarYArrancar();
+function conectarYArrancar(){
+  API.conectar().then(function(ok){
+    if (ok){
+      sondearEstado();
+      setInterval(sondearEstado, 5000);
+      if (token) mostrarSesion();   /* refresca cola + tarjeta de avisos */
+    } else {
+      $("txtApagada").innerHTML = "No llego a la torre en esta PC (puerto 8791). " +
+        "Abrí <b>arrancar_torre.bat</b> en la PC del estudio y volvé a abrir esta página " +
+        "(o entrá por la URL del túnel si estás desde afuera).";
+      $("boxApagada").classList.remove("oculto");
+      $("guiaTorre").classList.add("oculto");
+      $("btnLlamarTorre").classList.add("oculto");
+    }
+  });
+}
+
+console.log("[Panel] listo — v7.0 CONEXIÓN DIRECTA: sin Firebase, todo por HTTP con la torre");
 })();
 </script>
 </body>
