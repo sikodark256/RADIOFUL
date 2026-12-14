@@ -411,6 +411,10 @@ button:focus-visible{outline:2px solid rgba(245,157,61,.65);outline-offset:2px}
     <div id="boxApagada" class="apagada">
       <div id="txtApagada">La torre de la PC del estudio no da señal — abrí <b>arrancar_torre.bat</b> en la PC o llamala acá abajo.</div>
       <button class="btn neutro" id="btnLlamarTorre" style="margin-top:10px;width:100%">Llamar a la torre</button>
+      <div id="boxTorreManual" style="margin-top:10px">
+        <input id="torreManual" placeholder="Dirección de la torre (ej: http://192.168.1.50:8791)" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--border-2);background:var(--in);color:var(--tx);font-size:14px">
+        <button class="btn neutro" id="btnTorreManual" style="margin-top:6px;width:100%">Probar esta dirección y guardarla</button>
+      </div>
       <div id="guiaTorre" class="oculto" style="margin-top:10px;font-size:13px;line-height:1.7">
         <b>La torre no contestó.</b> En la PC del estudio:<br>
         1. Fijate si la PC está prendida. Si está apagada, prendela — con el autoarranque instalado la torre abre sola.<br>
@@ -669,8 +673,22 @@ var API = (function(){
     }
     return probar();
   }
+  /* v7.1: borrar la conexión actual y rearmar la lista de candidatos
+     (se usa cuando el DJ pone una dirección de torre a mano). */
+  function olvidarBase(){
+    base = null;
+    probando = false;
+    cand = [];
+    try{ if (location.origin && location.origin.indexOf("http") === 0) cand.push(location.origin); }catch(e){}
+    try{
+      var g = localStorage.getItem("sikodark-panel-base");
+      if (g && cand.indexOf(g) === -1) cand.push(g);
+    }catch(e){}
+    cand.push("http://127.0.0.1:8791");
+  }
 
   return { conectar: conectar, base: function(){ return base || ""; },
+           olvidarBase: olvidarBase,
            get: get, post: post };
 })();
 
@@ -2383,15 +2401,51 @@ function conectarYArrancar(){
       setInterval(sondearEstado, 5000);
       if (token) mostrarSesion();   /* refresca cola + tarjeta de avisos */
     } else {
-      $("txtApagada").innerHTML = "No llego a la torre en esta PC (puerto 8791). " +
-        "Abrí <b>arrancar_torre.bat</b> en la PC del estudio y volvé a abrir esta página " +
-        "(o entrá por la URL del túnel si estás desde afuera).";
+      /* v7.1: mensaje distinto según DESDE DÓNDE se abrió el panel */
+      var origen = "";
+      try{ origen = location.origin || ""; }catch(e){}
+      var esGithub = /github\.io|githubusercontent\.com/.test(origen);
+      var esHttps  = /^https:/i.test(origen);
+      if (esGithub || esHttps){
+        $("txtApagada").innerHTML =
+          "Este panel lo abriste desde internet (<b>" + esc(origen.replace(/^https?:\/\//, "")) +
+          "</b>), pero la torre vive en la <b>PC del estudio</b> — solo se ven si el navegador " +
+          "está en esa PC o en el mismo WiFi.<br>" +
+          "• En la <b>PC del estudio</b>: abrí <b>http://127.0.0.1:8791/panel.html</b> " +
+          "(o doble clic en <b>arrancar_torre.bat</b> — el panel se abre solo) y va a funcionar.<br>" +
+          "• Desde el <b>celular en el mismo WiFi</b>: abrí <b>http://IP-DE-LA-PC:8791/panel.html</b> " +
+          "(la IP que muestra la ventana de la torre) o poné esa IP acá abajo y guardala.";
+        $("boxTorreManual").classList.remove("oculto");
+      } else {
+        $("txtApagada").innerHTML = "No llego a la torre en esta PC (puerto 8791). " +
+          "Abrí <b>arrancar_torre.bat</b> en la PC del estudio y volvé a abrir esta página.";
+      }
       $("boxApagada").classList.remove("oculto");
       $("guiaTorre").classList.add("oculto");
       $("btnLlamarTorre").classList.add("oculto");
     }
   });
 }
+/* v7.1: probar una dirección de torre a mano (desde el celular u otra PC)
+   y guardarla en este navegador — la usa siempre hasta que se borre. */
+$("btnTorreManual").onclick = function(){
+  var v = $("torreManual").value.trim().replace(/\/+$/, "");
+  if (!/^https?:\/\/.+/.test(v)){
+    alert("Poné la dirección completa, con http:// al principio.\nEjemplo: http://192.168.1.50:8791");
+    return;
+  }
+  try{ localStorage.setItem("sikodark-panel-base", v); }catch(e){}
+  $("btnTorreManual").textContent = "Guardada. Reconectando…";
+  API.olvidarBase();
+  API.conectar().then(function(ok){
+    if (ok){
+      location.reload();
+    } else {
+        $("btnTorreManual").textContent = "No contestó ahí. Probá otra dirección.";
+        setTimeout(function(){ $("btnTorreManual").textContent = "Probar esta dirección y guardarla"; }, 2500);
+    }
+  });
+};
 
 console.log("[Panel] listo — v7.0 CONEXIÓN DIRECTA: sin Firebase, todo por HTTP con la torre");
 })();
