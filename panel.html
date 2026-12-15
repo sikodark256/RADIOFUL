@@ -7,9 +7,11 @@
 <title>Panel del DJ — Sikodark Radio</title>
 <style>
 /* ═══════════════════════════════════════════════════════════
-   v7.2 — PIN SIN HTTPS: sha256Hex ahora tiene respaldo en JS puro.
-   El panel ya entra con el PIN desde http://100.x.x.x (Tailscale)
-   sin depender de crypto.subtle (que solo existe en https o localhost).
+   v7.2 — PIN SIN HTTPS + AUTO INTRO + AVISOS DE LA HORA:
+   el PIN ya entra desde http://100.x.x.x (sha256Hex con respaldo en
+   JS puro, sin crypto.subtle). Botón 🎙️ de AUTO INTRO de RadioBOSS
+   ('set autointro', comando oficial) y tarjeta ⏰ AVISOS DE LA HORA:
+   la torre inserta el audio tras el tema que suena.
    v7.0 — CONEXIÓN DIRECTA: el panel habla DIRECTO con la torre
    por HTTP (misma conexión con la que se abre). Cero Firebase,
    cero cuota: comandos al instante, estado por sondeo, cola y
@@ -401,6 +403,7 @@ button:focus-visible{outline:2px solid rgba(245,157,61,.65);outline-offset:2px}
       <span class="sep-tr"></span>
       <button class="btn-tr toggle" id="trShuffle" title="Modo aleatorio (shuffle)">🔀</button>
       <button class="btn-tr toggle" id="trRepeat" title="Repetir playlist">🔁</button>
+      <button class="btn-tr toggle" id="trAuto" title="Auto Intro de RadioBOSS">🎙️</button>
     </div>
     <div id="boxSenal" class="senal oculto">
       <span id="senalPunto" class="spunto"></span>
@@ -522,6 +525,20 @@ button:focus-visible{outline:2px solid rgba(245,157,61,.65);outline-offset:2px}
       <label class="directo"><input type="checkbox" id="plBackup" checked> Guardar copia del playlist actual (respaldo)</label>
       <button class="btn" id="plIr" style="margin-top:9px;width:100%">Cargar este playlist</button>
       <div class="nota">Reemplaza TODO el playlist actual de RadioBOSS. Con «guardar copia» te queda un backup_sikodark_…m3u junto al archivo por si querés volver.</div>
+    </div>
+    <div class="caja-playlist" id="cardHora">
+      <div class="head"><span class="ico"><svg viewBox="0 0 24 24" width="13" height="13" fill="#f59d3d"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 5h-2v6l4.5 2.7 1-1.7L13 11.6z"/></svg></span> Avisos de la hora</div>
+      <p class="subt" style="margin-top:8px">La torre mete el aviso de la hora justo después del tema que está sonando</p>
+      <div class="acciones" style="margin-top:9px">
+        <button class="btn neutro" id="horaBoton" style="flex:1">⏰ Avisos de hora: apagados</button>
+      </div>
+      <div class="etiq" style="margin-top:11px">Minuto en que suena el aviso (0 = exactamente a la hora)</div>
+      <div class="fila" style="margin-top:5px">
+        <input type="number" id="horaMinuto" min="0" max="59" value="0" title="Minuto de la hora">
+        <button class="btn neutro" id="horaGuardarMin" style="flex:0 0 auto">Guardar minuto</button>
+      </div>
+      <div id="horaEstado" class="estado-aviso"></div>
+      <div class="nota">Poné tus audios en la carpeta <b>avisos_hora</b> junto a la torre en la PC. Nombres: <b>hora_13.mp3</b> para las 13, <b>hora_14.mp3</b> para las 14… o un solo <b>hora.mp3</b> para todas. Se inserta después del tema que esté sonando en ese momento.</div>
     </div>
     <div id="msjHerr" class="msj"></div>
   </section>
@@ -852,6 +869,9 @@ function aplicarEstado(e){
   } else {
     $("boxAire").classList.add("oculto");
   }
+
+  /* v7.2: estado de los avisos de la hora (tarjeta ⏰ en herramientas) */
+  try{ pintarAvisosHora(e.avisos_hora); }catch(e2){}
 
   /* v6.5: señal pública — ¿RadioBOSS está llegando DE VERDAD al servidor? */
   var surl = e.stream_url || "";
@@ -1497,10 +1517,11 @@ $("trStop").onclick  = function(){
 };
 $("trNext").onclick  = function(){ trEnviar("saltar", "⏭ Saltando al siguiente"); };
 
-/* === v7.1: botones de modo aleatorio y repetición === */
+/* === v7.1/v7.2: botones de modo aleatorio, repetición y auto intro === */
 function toggleModo(tipo, btn, labelOn, labelOff){
   if (!token){ msjHerr("Poné el PIN primero.", false); return; }
-  msjHerr("Cambiando " + (tipo === "shuffle" ? "aleatorio" : "repetición") + "…", true);
+  var nombres = {shuffle: "aleatorio", repeat: "repetición", autointro: "auto intro"};
+  msjHerr("Cambiando " + (nombres[tipo] || tipo) + "…", true);
   mandarComando({ tipo: tipo, valor: "toggle", token: token }).then(function(r){
     if (siSesionVencida(r)) return;
     if (r && r.resultado === "ok"){
@@ -1520,6 +1541,9 @@ $("trShuffle").onclick = function(){
 $("trRepeat").onclick = function(){
   toggleModo("repeat", $("trRepeat"), "🔁 Repetir ON", "🔁 Repetir OFF");
 };
+$("trAuto").onclick = function(){
+  toggleModo("autointro", $("trAuto"), "🎙️ Auto intro ON", "🎙️ Auto intro OFF");
+};
 /* al cargar el panel, pintar los botones segun el estado real */
 function pintarModos(pb){
   if (!pb) return;
@@ -1533,7 +1557,64 @@ function pintarModos(pb){
   $("trRepeat").classList.toggle("activo", rpOn);
   $("trRepeat").style.background = rpOn ? "var(--accent,#e8442e)" : "";
   $("trRepeat").style.color = rpOn ? "#fff" : "";
+  /* v7.2: auto intro — algunas versiones de RadioBOSS no lo publican en
+     playbackinfo; si no viene (""), no lo toco (queda como está). */
+  var au = (pb.autointro || "").toLowerCase();
+  if (au !== ""){
+    var auOn = au === "on" || au === "true" || au === "1";
+    $("trAuto").classList.toggle("activo", auOn);
+    $("trAuto").style.background = auOn ? "var(--accent,#e8442e)" : "";
+    $("trAuto").style.color = auOn ? "#fff" : "";
+  }
 }
+
+/* ==================== v7.2: avisos de la hora ====================
+   La torre mete el audio de la hora (carpeta avisos_hora junto a la
+   torre) después del tema que suena, en el minuto elegido. Todo el
+   estado llega en el sondeo (e.avisos_hora) y se cambia por
+   POST /api/avisoHora. */
+var horaEst = {activo: null, minuto: 0, archivos: null, siguiente: "—"};
+function pintarAvisosHora(h){
+  if (!h) return;
+  horaEst = h;
+  var b = $("horaBoton");
+  b.textContent = h.activo
+    ? "⏰ Avisos de hora: ACTIVOS — tocar para APAGAR"
+    : "⏰ Avisos de hora: apagados — tocar para ACTIVAR";
+  b.classList.toggle("verde", !!h.activo);
+  b.classList.toggle("neutro", !h.activo);
+  var inp = $("horaMinuto");
+  if (document.activeElement !== inp){
+    inp.value = (h.minuto === 0 || h.minuto) ? h.minuto : 0;
+  }
+  var arch = (h.archivos === null || h.archivos === undefined) ? "?" : h.archivos;
+  $("horaEstado").innerHTML =
+    (h.activo ? "Próximo aviso: <b>" + esc(h.siguiente || "—") + "</b> · "
+              : "") +
+    "archivos de hora: <b>" + arch + "</b>" +
+    (h.activo && arch === 0 ? " — <b>faltan audios</b>: poné hora_13.mp3 en la carpeta avisos_hora" : "");
+}
+$("horaBoton").onclick = function(){
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  msjHerr("Cambiando avisos de hora…", true);
+  API.post("/api/avisoHora", { token: token, activo: !horaEst.activo }, 12000)
+    .then(function(d){
+      if (d && d.ok){ pintarAvisosHora(d.estado); msjHerr("⏰ listo.", true); }
+      else msjHerr("× " + esc((d && d.error) || "no se pudo cambiar"), false);
+    })
+    .catch(function(){ msjHerr("× la torre no respondió", false); });
+};
+$("horaGuardarMin").onclick = function(){
+  if (!token){ msjHerr("Poné el PIN primero.", false); return; }
+  var m = parseInt($("horaMinuto").value, 10);
+  if (isNaN(m) || m < 0 || m > 59){ msjHerr("El minuto va de 0 a 59.", false); return; }
+  API.post("/api/avisoHora", { token: token, minuto: m }, 12000)
+    .then(function(d){
+      if (d && d.ok){ pintarAvisosHora(d.estado); msjHerr("⏰ minuto guardado.", true); }
+      else msjHerr("× " + esc((d && d.error) || "no se pudo guardar"), false);
+    })
+    .catch(function(){ msjHerr("× la torre no respondió", false); });
+};
 
 /* ==================== v6.6/v6.9: cambiar el playlist de RadioBOSS ==================== */
 /* v6.9: si el <select> tiene una playlist elegida, la usa; si no, mira el
