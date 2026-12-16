@@ -2395,6 +2395,7 @@ iniciarPush();
   let huellaActual = null;
   let heartbeatTimer = null;
   let avisoErrorDado = false;
+  let bloqueadoPorDJ = false;   // v7.3: el DJ te bloqueó desde el panel 🔒
 
   async function calcularHuella(){
     try{
@@ -2417,10 +2418,36 @@ iniciarPush();
     }
   }
 
+  /* v7.3: BLOQUEO — el DJ te bloquea desde el panel y la torre escribe
+     'bloqueado' en TU documento de Firebase. El onSnapshot de abajo te
+     avisa AL INSTANTE: se corta la escucha y no volvés a sonar hasta
+     que el DJ te desbloquee. */
+  function activarBloqueo(){
+    if (bloqueadoPorDJ) return;
+    bloqueadoPorDJ = true;
+    detenerHeartbeat();
+    try{ audio.pause(); }catch(e){}
+    log("err", "🚫 El DJ te bloqueó la escucha por ahora.");
+    if (typeof toast === "function")
+      toast("🚫 El DJ te bloqueó la escucha por ahora.");
+  }
+
+  function desactivarBloqueo(){
+    if (!bloqueadoPorDJ) return;
+    bloqueadoPorDJ = false;
+    log("ok", "🔓 Ya podés escuchar de nuevo — dale Play.");
+    if (typeof toast === "function")
+      toast("🔓 Ya podés escuchar de nuevo — dale Play.");
+  }
+
   function marcarOnline(nombre){
-    if (!huellaActual) return Promise.resolve();
+    if (!huellaActual || bloqueadoPorDJ) return Promise.resolve();
     const ref = dbFB.collection("usuarios").doc(huellaActual);
     return ref.get().then(function(doc){
+      if (doc.exists && doc.data().bloqueado === true){
+        activarBloqueo();     /* ya estaba bloqueado de antes */
+        return;
+      }
       const base = {
         online: true,
         uid: usuarioUID || null,
@@ -2442,7 +2469,7 @@ iniciarPush();
   }
 
   function latido(){
-    if (!huellaActual) return;
+    if (!huellaActual || bloqueadoPorDJ) return;
     dbFB.collection("usuarios").doc(huellaActual).set({
       online: true,
       ultimaConexion: firebase.firestore.FieldValue.serverTimestamp()
@@ -2450,11 +2477,15 @@ iniciarPush();
   }
 
   function iniciarHeartbeat(){
-    // v-ligero: SIN heartbeat cada 30 s — con 10 oyentes conectados eran
-    // ~28.800 escrituras POR DÍA solo para decir "sigo online". Ahora el
-    // 'online' y la última conexión se marcan UNA vez al entrar
-    // (marcarOnline) y otra al salir (marcarOffline).
+    // v-restaurado (pedido del DJ): el latido VOLVIÓ, pero liviano — uno
+    // por minuto y SOLO si el audio está sonando. Así el panel ve quién
+    // está ESCUCHANDO de verdad: si pausás o se te cierra el navegador,
+    // el latido para y a los 4 min el panel te muestra como "hace X min".
+    // Costo: 1 escritura por minuto por oyente activo (antes 30 s).
     detenerHeartbeat();
+    heartbeatTimer = setInterval(function(){
+      if (!audio.paused) latido();
+    }, 60000);
   }
 
   function detenerHeartbeat(){
@@ -2476,7 +2507,10 @@ iniciarPush();
       marcarOnline(localStorage.getItem(LS_NOMBRE) || "Anónimo");
     }
   });
-  audio.addEventListener("playing", function(){ latido(); });
+  audio.addEventListener("playing", function(){
+    if (bloqueadoPorDJ){ try{ audio.pause(); }catch(e){} return; }
+    latido();
+  });
 
   async function limpiarDuplicadosViejos(){
     try{
@@ -2497,6 +2531,13 @@ iniciarPush();
     if (!user) return;
     try{
       huellaActual = await calcularHuella();
+      // v7.3: vigilo MI documento — si el DJ me bloquea (o desbloquea)
+      // desde el panel, Firebase me avisa AL INSTANTE y corto la escucha.
+      dbFB.collection("usuarios").doc(huellaActual).onSnapshot(function(snap){
+        const b = snap.exists && snap.data().bloqueado === true;
+        if (b && !bloqueadoPorDJ) activarBloqueo();
+        else if (!b && bloqueadoPorDJ) desactivarBloqueo();
+      });
       const nombreLocal = localStorage.getItem(LS_NOMBRE);
 
       if (nombreLocal){
